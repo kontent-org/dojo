@@ -111,18 +111,27 @@ describe("buildPrompt", () => {
     expect(system).toContain("never write that code for them");
     expect(system).toContain("Rules of tutor.");
     expect(system).toContain("# dojo-hint\n\nRules of hint. Then the dojo-debug skill.");
-    expect(system).toContain("give rung 2 only");
   });
 
   test("the message holds what the skills would have read and run", () => {
-    const { user } = buildPrompt("hint", ctx, skills);
-    expect(user).toContain("# Exercise: Media Validation (mv)");
-    expect(user).toContain("# Step 1 · every_issue_warns (fails)");
-    expect(user).toContain("fn every_issue_warns() {}");
-    expect(user).toContain("Learn match.");
+    const { context, user } = buildPrompt("hint", ctx, skills);
+    expect(context).toContain("# Exercise: Media Validation (mv)");
+    expect(context).toContain("# Step 1 · every_issue_warns");
+    expect(context).toContain("fn every_issue_warns() {}");
+    expect(context).toContain("Learn match.");
+    expect(user).toContain("This step is: fails.");
+    expect(user).toContain("give rung 2 only");
     expect(user).toContain("   1  a\n   2  b");
     expect(user).toContain("## `dojo status`");
     expect(user).toEndWith("## They ask\nwhat is match?");
+  });
+
+  test("cached parts stay the same from one hint to the next: only the message changes", () => {
+    const first = buildPrompt("hint", ctx, skills);
+    const later = buildPrompt("hint", { ...ctx, rung: 3, code: [{ path: "src/validate.rs", text: "a\nb\nc" }], step: { ...ctx.step, state: "passes" } }, skills);
+    expect(later.system).toBe(first.system);
+    expect(later.context).toBe(first.context);
+    expect(later.user).not.toBe(first.user);
   });
 
   test("ask has no task skill, and a question by default", () => {
