@@ -5,9 +5,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const ROOT = import.meta.dir;
 const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -26,10 +26,12 @@ function release(tamper = false): string {
   return join(dir, name);
 }
 
-function install(tarball: string) {
+function install(tarball: string, prepare?: (home: string) => void, extra: Record<string, string> = {}) {
   const home = mkdtempSync(join(tmpdir(), "dojo-home-"));
+  prepare?.(home);
   const env = {
     ...process.env,
+    ...extra,
     HOME: home,
     DOJO_TARBALL: tarball,
     DOJO_HOME: join(home, ".dojo"),
@@ -40,6 +42,33 @@ function install(tarball: string) {
 }
 
 describe("install.sh", () => {
+  test("once dojo setup has run, an upgrade runs it again: the agents follow the release", () => {
+    // No `claude` on this PATH, so Claude Code is skipped and the real one is never touched.
+    const path = `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`;
+    const { home, run, err } = install(
+      release(),
+      (h) => {
+        mkdirSync(join(h, ".dojo"), { recursive: true });
+        writeFileSync(join(h, ".dojo/setup.json"), "{}");
+      },
+      { PATH: path },
+    );
+    const out = run.stdout.toString();
+    expect(run.exitCode, err).toBe(0);
+    expect(err).toContain("updating your agents");
+    expect(out).toContain("Claude Code: not installed, skipped.");
+    expect(readFileSync(join(home, ".agents/skills/dojo-tasks/SKILL.md"), "utf8")).toContain("name: dojo-tasks");
+    expect(readFileSync(join(home, ".codex/hooks.json"), "utf8")).toContain(`${join(home, ".dojo/current")}/scripts/dojo.ts`);
+    expect(JSON.parse(readFileSync(join(home, ".dojo/setup.json"), "utf8")).version).toBe(VERSION);
+  });
+
+  test("before dojo setup has run, it only says to run it", () => {
+    const { home, run, err } = install(release());
+    expect(run.exitCode, err).toBe(0);
+    expect(err).toContain("dojo setup");
+    expect(existsSync(join(home, ".agents"))).toBe(false);
+  });
+
   test("installs a checked release and a dojo command that runs it", () => {
     const { home, run, err } = install(release());
     expect(run.exitCode, err).toBe(0);

@@ -139,7 +139,7 @@ const TASK_SKILL: Record<Task, string | null> = { ask: null, hint: "hint", debug
 export function buildPrompt(task: Task, ctx: Context, skills: (name: string) => string): Prompt {
   const parts = [
     "You are a patient programming tutor. A person is writing the code below themselves, to learn it. You never write that code for them, not even one line of it, in any language: no corrected version, no snippet that would only need pasting. You teach so they can write it.",
-    "You cannot run commands or open files. Where the instructions below say to run `bun run dojo …` or to read a file, its output or its text is already in the message, under a heading.",
+    "You cannot run commands or open files. Where the instructions below say to run `dojo …` or to read a file, its output or its text is already in the message, under a heading.",
     "Answer in Markdown, briefly: one idea per answer, then stop. Use small examples about unrelated things (fruit, weather, a shop), and check they would compile.",
     neutral(skillBody(skills("tutor"))),
   ];
@@ -159,7 +159,7 @@ export function buildPrompt(task: Task, ctx: Context, skills: (name: string) => 
   if (ctx.test) user.push("", "## The test", "```", ctx.test, "```");
   if (ctx.lesson) user.push("", "## The lesson's section", ctx.lesson);
   for (const c of ctx.code) user.push("", `## Their code: ${c.path} (with line numbers)`, "```", numbered(c.text), "```");
-  if (ctx.results) user.push("", "## `bun run dojo status`", "```", ctx.results, "```");
+  if (ctx.results) user.push("", "## `dojo status`", "```", ctx.results, "```");
   user.push("", "## They ask", ctx.question?.trim() || defaultQuestion(task));
   return { system: parts.join("\n\n"), user: user.join("\n") };
 }

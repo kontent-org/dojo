@@ -121,7 +121,7 @@ describe("buildPrompt", () => {
     expect(user).toContain("fn every_issue_warns() {}");
     expect(user).toContain("Learn match.");
     expect(user).toContain("   1  a\n   2  b");
-    expect(user).toContain("## `bun run dojo status`");
+    expect(user).toContain("## `dojo status`");
     expect(user).toEndWith("## They ask\nwhat is match?");
   });
 

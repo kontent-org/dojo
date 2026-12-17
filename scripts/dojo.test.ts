@@ -422,7 +422,7 @@ describe("tasks", () => {
   test("an exercise with nothing left says how to finish it", () => {
     const all = tasksOf(exercise({ steps: [{ n: 1, test: "adds_up" }] }), { tests, lesson: null, sources: {} });
     expect(all.left).toEqual([]);
-    expect(tasksText([all])).toContain("Nothing left to write: `bun run dojo status shop`");
+    expect(tasksText([all])).toContain("Nothing left to write: `dojo status shop`");
     const ran = tasksOf(exercise({ steps: [{ n: 1, test: "adds_up" }] }), {
       tests,
       lesson: null,
@@ -430,7 +430,7 @@ describe("tasks", () => {
       results: new Map([["adds_up", "ok" as const]]),
       ok: true,
     });
-    expect(tasksText([ran])).toContain("`bun run dojo done shop` releases the files");
+    expect(tasksText([ran])).toContain("`dojo done shop` releases the files");
     expect(tasksText([])).toBe("Nothing left: no exercise is in progress.");
   });
 });

@@ -2,7 +2,7 @@
  * `dojo init`: sets up a repo to use dojo, from wherever dojo sits in it
  * (`tools/dojo`, a git submodule, by default). It writes:
  *
- *   package.json             a `dojo` script, so `bun run dojo` works
+ *   package.json             a `dojo` script, so `dojo` works
  *   .claude/settings.json    dojo's folder as the `kontent` plugin marketplace, and `dojo@kontent` on
  *   .codex/hooks.json        Codex: the session brief and the guard
  *   .gemini/settings.json    Gemini CLI: AGENTS.md as context, the brief and the guard
@@ -40,6 +40,27 @@ export const briefCommand = (dir: string, extra = "") =>
 export const guardCommand = (dir: string) =>
   `${AT_ROOT}{ [ ! -f ${dir}/scripts/dojo.ts ] || ! command -v bun >/dev/null || bun ${dir}/scripts/dojo.ts guard; }`;
 
+/** The commands a hook file runs: from a repo's dojo folder, or (`setup`) from the installed one. */
+export type Commands = { brief: (extra?: string) => string; guard: string };
+const sh = (path: string) => `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
+
+/**
+ * For every repo, from a person's home: only in a repo with exercises (so other
+ * repos pay nothing but a folder check), and letting the call through when dojo
+ * or bun is missing.
+ */
+export const homeCommands = (dojoDir: string): Commands => {
+  const script = sh(`${dojoDir}/scripts/dojo.ts`);
+  const here = `${AT_ROOT}[ -d docs/learning/exercises ] && [ -f ${script} ] && command -v bun >/dev/null`;
+  return {
+    brief: (extra = "") => `${here} && bun ${script} brief --hook${extra} || true`,
+    guard: `${AT_ROOT}{ [ ! -d docs/learning/exercises ] || [ ! -f ${script} ] || ! command -v bun >/dev/null || bun ${script} guard; }`,
+  };
+};
+
+const commands = (d: string | Commands): Commands =>
+  typeof d === "string" ? { brief: (extra = "") => briefCommand(d, extra), guard: guardCommand(d) } : d;
+
 const ours = (entry: unknown) => JSON.stringify(entry).includes("scripts/dojo.ts");
 
 /** An event's hook list with dojo's entries replaced by `mine`, the rest kept in order. */
@@ -58,53 +79,60 @@ export function claudeSettings(current: Json, dir: string): Json {
   };
 }
 
-export function codexHooks(current: Json, dir: string): Json {
+export function codexHooks(current: Json, dir: string | Commands): Json {
+  const c = commands(dir);
   const hooks = current.hooks ?? {};
   return {
     ...current,
     hooks: {
       ...hooks,
       SessionStart: withHooks(hooks.SessionStart, [
-        { hooks: [{ type: "command", command: briefCommand(dir), timeout: 15, statusMessage: "Reading the exercises" }] },
+        { hooks: [{ type: "command", command: c.brief(), timeout: 15, statusMessage: "Reading the exercises" }] },
       ]),
       PreToolUse: withHooks(hooks.PreToolUse, [
         {
           matcher: "Edit|Write|apply_patch|Bash|shell|exec_command",
-          hooks: [{ type: "command", command: guardCommand(dir), timeout: 10, statusMessage: "Checking reserved code" }],
+          hooks: [{ type: "command", command: c.guard, timeout: 10, statusMessage: "Checking reserved code" }],
         },
       ]),
     },
   };
 }
 
-export function geminiSettings(current: Json, dir: string): Json {
+export function geminiSettings(current: Json, dir: string | Commands, context = true): Json {
+  const c = commands(dir);
   const hooks = current.hooks ?? {};
   const names: string[] = [current.context?.fileName ?? []].flat();
   return {
     ...current,
-    context: { ...current.context, fileName: names.includes("AGENTS.md") ? names : ["AGENTS.md", ...names, "GEMINI.md"].filter((n, i, a) => a.indexOf(n) === i) },
+    ...(context
+      ? { context: { ...current.context, fileName: names.includes("AGENTS.md") ? names : ["AGENTS.md", ...names, "GEMINI.md"].filter((n, i, a) => a.indexOf(n) === i) } }
+      : {}),
     hooks: {
       ...hooks,
       SessionStart: withHooks(hooks.SessionStart, [
-        { hooks: [{ type: "command", name: "dojo-brief", command: briefCommand(dir), timeout: 15000 }] },
+        { hooks: [{ type: "command", name: "dojo-brief", command: c.brief(), timeout: 15000 }] },
       ]),
       BeforeTool: withHooks(hooks.BeforeTool, [
         {
           matcher: "write_file|replace|edit|run_shell_command",
-          hooks: [{ type: "command", name: "dojo-guard", command: guardCommand(dir), timeout: 10000 }],
+          hooks: [{ type: "command", name: "dojo-guard", command: c.guard, timeout: 10000 }],
         },
       ]),
     },
   };
 }
 
-export const copilotHooks = (dir: string): Json => ({
-  version: 1,
-  hooks: {
-    sessionStart: [{ type: "command", bash: briefCommand(dir, " --format copilot"), timeoutSec: 15 }],
-    preToolUse: [{ type: "command", bash: guardCommand(dir), timeoutSec: 10 }],
-  },
-});
+export const copilotHooks = (dir: string | Commands): Json => {
+  const c = commands(dir);
+  return {
+    version: 1,
+    hooks: {
+      sessionStart: [{ type: "command", bash: c.brief(" --format copilot"), timeoutSec: 15 }],
+      preToolUse: [{ type: "command", bash: c.guard, timeoutSec: 10 }],
+    },
+  };
+};
 
 export function packageJson(current: Json, dir: string): Json {
   return { ...(Object.keys(current).length ? current : { private: true }), scripts: { ...current.scripts, dojo: `bun ${dir}/scripts/dojo.ts` } };
