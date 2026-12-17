@@ -85,3 +85,14 @@ describe("init", () => {
     expect(briefCommand("tools/dojo")).toEndWith("brief --hook || true");
   });
 });
+
+describe("submoduleUrl", () => {
+  test("relative within the org, so it follows the repo's own protocol", () => {
+    const { submoduleUrl } = require("./init");
+    expect(submoduleUrl("git@github.com:kontent-org/kontent.git")).toBe("../dojo.git");
+    expect(submoduleUrl("https://github.com/kontent-org/web")).toBe("../dojo.git");
+    expect(submoduleUrl("git@github.com:someone/app.git")).toBe("git@github.com:kontent-org/dojo.git");
+    expect(submoduleUrl("https://github.com/someone/app.git")).toBe("https://github.com/kontent-org/dojo.git");
+    expect(submoduleUrl("")).toBe("https://github.com/kontent-org/dojo.git");
+  });
+});

@@ -12,21 +12,46 @@ dojo makes this a team habit instead of a favour each person asks of their own a
 - The **tests are the specification**. `bun run dojo status` runs them and says what is done, what is next, and why the next one fails.
 - The person can **unlock** an exercise when they need the agent to write it, and the reason goes on record.
 
-## Add dojo to a repo
+## Install
 
-dojo lives in each repo that uses it as a git submodule, pinned to a release, at `tools/dojo`. `dojo init` does the rest:
+dojo runs on [Bun](https://bun.sh). This repo is private, so every download needs your GitHub login: the GitHub CLI's (`gh auth login`), or a token in `GITHUB_TOKEN`.
 
 ```bash
-git submodule add ../dojo.git tools/dojo        # relative, so it follows the repo's own remote (SSH or HTTPS)
-git -C tools/dojo checkout v0.2.0
-bun tools/dojo/scripts/dojo.ts init             # the script, every agent's hooks, the plugin, the skills
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/kontent-org/dojo/contents/install.sh | sh
 ```
 
-`init` writes `package.json`'s `dojo` script, `.claude/settings.json` (dojo's folder as the `kontent` marketplace, `dojo@kontent` on), `.codex/hooks.json`, `.gemini/settings.json`, `.github/hooks/dojo.json` and `sandbox/` in `.gitignore`. It merges into files that exist, replacing only its own hooks, so running it again changes nothing. Then it runs `dojo sync` for the skills and commands. Add the line it prints to `AGENTS.md`, and commit.
+or, with the GitHub CLI alone:
+
+```bash
+gh release download -R kontent-org/dojo -p install.sh -O - | sh
+```
+
+It installs the latest [release](https://github.com/kontent-org/dojo/releases) into `~/.dojo` and a `dojo` command into `~/.local/bin`, after checking the download against the release's `SHA256SUMS`. `DOJO_VERSION=v0.3.0` installs a given release; running it again updates. `dojo version` says which one you run. To uninstall: `rm -rf ~/.dojo ~/.local/bin/dojo`.
+
+In a repo that pins its own dojo (`tools/dojo`), the `dojo` command runs that one, so everyone on the repo runs the same version (`DOJO_GLOBAL=1` runs yours instead).
+
+To download a release by hand, take `dojo-<version>.tar.gz` from [Releases](https://github.com/kontent-org/dojo/releases) (or `gh release download v0.3.0 -R kontent-org/dojo`), and run `install.sh` beside it with `DOJO_TARBALL=dojo-<version>.tar.gz sh install.sh`.
+
+## Add dojo to a repo
+
+In the repo:
+
+```bash
+dojo init
+```
+
+It adds dojo as a git submodule at `tools/dojo`, pinned to the release you run (`../dojo.git` for a kontent-org repo, so it follows the repo's own SSH or HTTPS). Then it writes:
+- `package.json`'s `dojo` script;
+- `.claude/settings.json` (dojo's folder as the `kontent` marketplace, `dojo@kontent` on);
+- `.codex/hooks.json`, `.gemini/settings.json` and `.github/hooks/dojo.json`;
+- `sandbox/` in `.gitignore`.
+
+It merges into files that exist, replacing only its own hooks, so running it again changes nothing. Then it runs `dojo sync` for every agent's skills and commands. Add the line it prints to `AGENTS.md`, and commit.
 
 Why a submodule and not a package: dojo is private, and a private git dependency fails every `bun install` that can't reach it, such as Expo's cloud builds and CI. Clones skip submodules unless asked, so nothing else needs access. To fetch it on install, add a `postinstall` that runs `git submodule update --init tools/dojo` when it's missing (kontent's `scripts/dojo-setup.sh` does this). Without it the hooks let everything through, so the guard only works where dojo is checked out.
 
-To upgrade: `git -C tools/dojo fetch --tags && git -C tools/dojo checkout v<new>`, then `bun run dojo sync` and commit both.
+To upgrade a repo: `git -C tools/dojo fetch --tags && git -C tools/dojo checkout v<new>`, then `bun run dojo sync` and commit both.
 
 ## In Claude Code
 
@@ -171,4 +196,11 @@ bun run dojo hint --show-prompt   # from a repo with an exercise, to see what a 
 - `scripts/tutor.ts`: the prompt, the redaction and the hint rungs.
 - `skills/`, `hooks/`, `.claude-plugin/`: the Claude Code plugin.
 
-A change ships as a release: bump `version` in `package.json` and `.claude-plugin/plugin.json` together (a test checks), tag `v<version>`, and move each repo's submodule to it.
+### Releasing
+
+Once the change is merged into `main`:
+
+1. Bump `version` in `package.json` and `.claude-plugin/plugin.json` together (a test checks), by PR.
+2. Tag `main` and push the tag: `git tag -a v0.3.0 -m "v0.3.0" && git push origin v0.3.0`.
+3. The release workflow (`.github/workflows/release.yml`) runs the tests, checks the tag matches the version, and publishes the release: `dojo-<version>.tar.gz` (the repo without its tests, by `git archive`), `SHA256SUMS` and `install.sh`. A tag with a suffix (`v0.3.0-rc.1`) makes a pre-release, which `latest` skips.
+4. Move each repo's `tools/dojo` to the tag.

@@ -1,0 +1,4 @@
+# Left out of release tarballs (git archive): tests and CI, which installs don't need.
+*.test.ts export-ignore
+.github export-ignore
+.gitattributes export-ignore
