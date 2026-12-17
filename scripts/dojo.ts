@@ -7,6 +7,7 @@
  * debug and write tests, and a hook stops them from writing the reserved code.
  *
  *   bun run dojo                          the exercises, whose they are, how far along
+ *   bun run dojo tasks [id] [--mine] [--run] [--json]  what is left to finish, by person
  *   bun run dojo status [id]              run the tests: done, next, and why the next one fails
  *   bun run dojo next [id]                the next mini-project, from the lesson
  *   bun run dojo play [id] [step] [--run] a warm-up file in sandbox/, or compile and run it
@@ -141,13 +142,20 @@ export function compileErrors(output: string): string | null {
   return out.join("\n").trim();
 }
 
+const PLACEHOLDER = /\btodo!\s*\(|\bunimplemented!\s*\(|\braise NotImplementedError\b/g;
+const COMMENT = /^\s*(\/\/|#(?!\[))/;
+
 /** Counts the placeholders left for the person: `todo!()`, `unimplemented!()`, `raise NotImplementedError`. */
 export const placeholders = (source: string) =>
   source
     .split("\n")
-    .filter((l) => !/^\s*(\/\/|#(?!\[))/.test(l))
+    .filter((l) => !COMMENT.test(l))
     .join("\n")
-    .match(/\btodo!\s*\(|\bunimplemented!\s*\(|\braise NotImplementedError\b/g)?.length ?? 0;
+    .match(PLACEHOLDER)?.length ?? 0;
+
+/** The lines that still hold a placeholder, once each. */
+export const placeholderLines = (source: string) =>
+  source.split("\n").flatMap((l, i) => (!COMMENT.test(l) && l.match(PLACEHOLDER) ? [i + 1] : []));
 
 // ---------------------------------------------------------------- steps
 
@@ -210,6 +218,74 @@ export function warmUp(section: string): string | null {
   const m = /\*\*Warm-up:?\*\*:?\s*([\s\S]*?)(?:\n\s*\n|$)/.exec(section);
   return m ? m[1].trim() : null;
 }
+
+// ---------------------------------------------------------------- tasks
+
+export type Todo = StepStatus & { lessonLine?: number };
+
+/** What is left of one exercise: the mini-projects not finished, and where placeholders remain. */
+export type Tasks = {
+  id: string;
+  title: string;
+  owner: string;
+  state: State;
+  lesson?: string;
+  testFile: string;
+  /** Whether the tests ran. If not, a mini-project counts as finished once its test is un-ignored. */
+  checked: boolean;
+  total: number;
+  left: Todo[];
+  /** `file:line` of each placeholder still in the reserved files. */
+  placeholders: string[];
+  /** For a `command` runner, which only knows pass or fail: whether the tests passed (when they ran). */
+  testsPass?: boolean;
+};
+
+/**
+ * What is left of an exercise. `results` undefined means the tests didn't run;
+ * null means they ran but gave no results (it doesn't compile).
+ */
+export function tasksOf(
+  ex: Exercise,
+  input: {
+    tests: TestFn[];
+    results?: Map<string, Result> | null;
+    ok?: boolean;
+    lesson: string | null;
+    sources: Record<string, string | null>;
+  },
+): Tasks {
+  const { tests, lesson, sources } = input;
+  const checked = input.results !== undefined || input.ok !== undefined;
+  const assumed = new Map(tests.filter((t) => t.ignoreLine === null).map((t) => [t.name, "ok" as Result]));
+  const lessonLines = (lesson ?? "").split("\n");
+  const left: Todo[] =
+    ex.tests.runner === "cargo"
+      ? stepStates(ex.steps, tests, input.results === undefined ? assumed : input.results)
+          .filter((s) => s.state !== "done")
+          .map((s) => {
+            const at = lessonLines.findIndex((l) => /^#{2,4}\s/.test(l) && l.includes(`\`${s.test}\``));
+            return at < 0 ? s : { ...s, lessonLine: at + 1 };
+          })
+      : [];
+  return {
+    id: ex.id,
+    title: ex.title,
+    owner: ex.owner,
+    state: ex.state,
+    lesson: ex.lesson,
+    testFile: ex.tests.file,
+    checked,
+    total: ex.tests.runner === "cargo" ? ex.steps.length : 0,
+    left,
+    placeholders: ex.reserved.flatMap((f) => placeholderLines(sources[f] ?? "").map((n) => `${f}:${n}`)),
+    ...(ex.tests.runner !== "cargo" && input.ok !== undefined ? { testsPass: input.ok } : {}),
+  };
+}
+
+/** Whether nothing is left of it. */
+export const finished = (t: Tasks) =>
+  !t.left.length && !t.placeholders.length && (t.testsPass ?? true);
 
 // ---------------------------------------------------------------- the guard
 
@@ -589,6 +665,81 @@ function status(rootDir: string, a: Args): number {
     if (why) console.log(`\n${red(`Why ${s.n} · ${s.test} fails:`)}\n${indent(why.split("\n").slice(0, 15).join("\n"))}`);
   }
   if (!next && !left(rootDir, ex) && ex.state !== "done") console.log(green(`\nAll done. \`bun run dojo done ${ex.id}\` releases the files.`));
+  return 0;
+}
+
+/** Every exercise's tasks, grouped by whose they are. */
+export function tasksText(all: Tasks[]): string {
+  if (!all.length) return "Nothing left: no exercise is in progress.";
+  const out: string[] = [];
+  const owners = [...new Set(all.map((t) => t.owner))];
+  for (const owner of owners) {
+    out.push(bold(owner));
+    for (const t of all.filter((x) => x.owner === owner)) {
+      const state = t.state === "unlocked" ? yellow(" · unlocked: agents may write it") : "";
+      const count = t.total ? ` · ${t.left.length} of ${t.total} mini-project${t.total === 1 ? "" : "s"} left` : "";
+      out.push(`  ${t.title} ${dim(`(${t.id})`)}${count}${state}`);
+      const width = Math.max(0, ...t.left.map((s) => s.test.length));
+      t.left.forEach((s, i) => {
+        const mark = i === 0 ? bold("→") : t.checked ? MARK[s.state] : MARK.todo;
+        const where = s.lessonLine && t.lesson ? dim(`${t.lesson}:${s.lessonLine}`) : "";
+        const why = t.checked && s.state !== "todo" ? describe(s, t.testFile) : i === 0 ? bold("next") : "";
+        out.push(`    ${mark} ${String(s.n).padStart(2)}  ${s.test.padEnd(width)}  ${[why, where].filter(Boolean).join("  ")}`.trimEnd());
+      });
+      if (t.testsPass !== undefined && !t.testsPass) out.push(`    ${MARK.failing} The tests fail: \`bun run dojo status ${t.id}\` says why`);
+      if (!t.checked && !t.total) out.push(dim(`    The tests didn't run: \`--run\` runs them`));
+      if (t.placeholders.length) {
+        const byFile = new Map<string, string[]>();
+        for (const p of t.placeholders) {
+          const at = p.lastIndexOf(":");
+          byFile.set(p.slice(0, at), [...(byFile.get(p.slice(0, at)) ?? []), p.slice(at + 1)]);
+        }
+        for (const [file, lines] of byFile) out.push(dim(`    Placeholders left: ${file}:${lines.join(", ")}`));
+      }
+      if (finished(t)) {
+        out.push(
+          green(
+            t.checked
+              ? `    All finished: \`bun run dojo done ${t.id}\` releases the files.`
+              : `    Nothing left to write: \`bun run dojo status ${t.id}\` checks the tests pass.`,
+          ),
+        );
+      }
+    }
+    out.push("");
+  }
+  const steps = all.reduce((n, t) => n + t.left.length, 0);
+  const exercises = all.filter((t) => !finished(t)).length;
+  out.push(
+    `${bold(`${steps} mini-project${steps === 1 ? "" : "s"} left`)} in ${exercises} exercise${exercises === 1 ? "" : "s"}, ` +
+      `for ${owners.length} ${owners.length === 1 ? "person" : "people"}.`,
+  );
+  if (all.some((t) => !t.checked)) out.push(dim("Without `--run`, a test counts as finished once it is un-ignored: `--run` checks they pass."));
+  return out.join("\n");
+}
+
+function tasks(rootDir: string, a: Args): number {
+  const [id] = a.positional;
+  let exercises = load(rootDir).filter((e) => e.state !== "done");
+  if (id) exercises = [pick(exercises, id)];
+  const owner = flag(a, "owner") ?? (a.flags.has("mine") ? who() : undefined);
+  if (owner) exercises = exercises.filter((e) => e.owner === owner);
+  const all = exercises.map((ex) => {
+    const sources = Object.fromEntries(ex.reserved.map((f) => [f, read(rootDir, f)]));
+    const input = { tests: testsOf(rootDir, ex), lesson: read(rootDir, ex.lesson), sources };
+    if (!a.flags.has("run")) return tasksOf(ex, input);
+    const run = runTests(rootDir, ex);
+    return tasksOf(ex, { ...input, results: run.results, ok: run.ok });
+  });
+  if (a.flags.has("json")) {
+    console.log(JSON.stringify(all, null, 2));
+    return 0;
+  }
+  if (!all.length && owner) {
+    console.log(`Nothing left for ${owner}: no exercise of theirs is in progress.`);
+    return 0;
+  }
+  console.log(tasksText(all));
   return 0;
 }
 
@@ -980,6 +1131,8 @@ async function main(argv: string[]): Promise<number> {
       return status(rootDir, a);
     case "next":
       return next(rootDir, a);
+    case "tasks":
+      return tasks(rootDir, a);
     case "play":
       return play(rootDir, a);
     case "new":
@@ -1033,7 +1186,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
       return 0;
     default:
-      console.error(`Unknown command "${command}". Commands: list, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init, version. \`bun run dojo help\` says more.`);
+      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init, version. \`bun run dojo help\` says more.`);
       return 1;
   }
 }

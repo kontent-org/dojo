@@ -65,6 +65,7 @@ It is read from `tools/dojo` in your checkout, so moving the submodule updates i
 
 | Type | To |
 |---|---|
+| `/dojo:tasks` | See what's left to finish, for the whole team or for you: every mini-project left, whose it is, and which is next |
 | `/dojo:status` | See where you are: what passes, what's next, what a failure means |
 | `/dojo:next` | Start the next mini-project: what the test checks, what to learn first, the warm-up, and a question to check you've got it |
 | `/dojo:hint` | Get the next hint for what you're stuck on: the idea, then an example, then where, one at a time. Never the code |
@@ -126,7 +127,7 @@ Every answer is checked before you see it: a code block that uses the exercise's
 
 | # | Who | What |
 |---|---|---|
-| 1 | The team | Pick the piece a person will write, and who |
+| 1 | The team | Pick the piece a person will write, and who. `bun run dojo tasks` shows what everyone has left |
 | 2 | An agent (`/dojo:new`) | Scaffold it: types, constants, the tests that specify it (ignored until written), placeholders (`todo!()`) where the person's code goes, and a lesson ([its rulebook](#writing-a-lesson)). Then `bun run dojo new …` reserves the files. One PR |
 | 3 | The person | `/dojo:next` (or `bun run dojo next`): the next mini-project. `bun run dojo play`: a warm-up in `sandbox/`. Write the code, delete the test's `#[ignore]`, `/dojo:status` |
 | 4 | Any agent | Help when asked (`/dojo:hint`, `/dojo:debug`, `/dojo:review`, or just ask), by [the rules](#how-agents-help) |
@@ -137,6 +138,8 @@ Every answer is checked before you see it: a code block that uses the exercise's
 
 ```bash
 bun run dojo                          # every exercise, whose it is, how far along
+bun run dojo tasks [id] [--mine] [--owner <name>] [--run] [--json]
+                                      # what's left to finish, by person: each mini-project left, the next one, placeholders
 bun run dojo status [id]              # run the tests: ✓ done, ✗ failing, ↑ passes but still ignored, · to do
 bun run dojo next [id] [step]         # the next mini-project, or a given one, from the lesson
 bun run dojo play [id] [step] [--run] # a warm-up file in sandbox/playground/<id>/, or compile and run it
@@ -145,6 +148,8 @@ bun run dojo unlock <id> --reason "…" # agents may write it; only a person run
 bun run dojo lock <id>                # reserved again
 bun run dojo done <id>                # checks every test passes and no placeholder is left, then releases the files
 ```
+
+`tasks` reads the tests and the reserved files without running anything, so a mini-project counts as finished once its test is un-ignored; `--run` runs each exercise's tests to check. Each line links the lesson's section for it, and `--json` gives the same list to scripts and agents.
 
 `id` can be left out when there is only one exercise in progress, or only one of yours. A step is its number in the lesson or its test's name.
 
