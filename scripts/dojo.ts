@@ -976,12 +976,13 @@ function setupCommand(a: Args): number {
   const { changed, skipped } = setupFiles(home, PLUGIN_DIR, dojoDir, check);
   const claude = a.flags.has("no-claude") ? { lines: [], current: true } : claudeSetup(dojoDir, VERSION, check);
   for (const path of skipped) console.log(yellow(`Left ~/${path} alone: it isn't plain JSON. Add dojo's hooks to it by hand (README, "Set up your agents").`));
+  const where = [...new Set(changed.map((p) => p.split("/").slice(0, 2).join("/")))].map((p) => `~/${p}`).join(", ");
   if (check) {
-    console.log(changed.length ? `Out of date: ${changed.map((p) => `~/${p}`).join(", ")}.` : "Every agent's dojo files are up to date.");
+    console.log(changed.length ? `Out of date: ${changed.length} file(s) under ${where}.` : "Every agent's dojo files are up to date.");
     for (const l of claude.lines) console.log(l);
     return changed.length || !claude.current ? 1 : 0;
   }
-  console.log(changed.length ? `Set up dojo ${VERSION} for your agents: ${changed.length} file(s) under ~ (${[...new Set(changed.map((p) => p.split("/").slice(0, 2).join("/")))].map((p) => `~/${p}`).join(", ")}).` : `Your agents' dojo files were already up to date (${VERSION}).`);
+  console.log(changed.length ? `Set up dojo ${VERSION} for your agents: ${changed.length} file(s) under ${where}.` : `Your agents' dojo files were already up to date (${VERSION}).`);
   for (const l of claude.lines) console.log(l);
   markSetup(VERSION, dojoDir);
   console.log(
