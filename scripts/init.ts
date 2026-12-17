@@ -17,6 +17,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const DEFAULT_DIR = "tools/dojo";
+export const REPO = "kontent-org/dojo";
+
+/**
+ * Where a repo fetches dojo's submodule from: relative to its own remote when
+ * it is in the same org (so SSH stays SSH and HTTPS stays HTTPS), else by the
+ * full URL in the same protocol as its remote.
+ */
+export function submoduleUrl(origin: string): string {
+  const [org] = REPO.split("/");
+  if (new RegExp(`github\\.com[:/]${org}/`).test(origin)) return "../dojo.git";
+  return /^(git@|ssh:)/.test(origin) ? `git@github.com:${REPO}.git` : `https://github.com/${REPO}.git`;
+}
 
 type Json = Record<string, any>;
 type Hook = Json;

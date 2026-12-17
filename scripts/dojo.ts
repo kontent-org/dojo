@@ -19,7 +19,8 @@
  *   bun run dojo debug|review|ask [id] [words]   the same tutor, for a failure, a review, a question
  *   bun run dojo model [provider:model]   which model they use: Claude, OpenAI, Gemini, Ollama (local)
  *   bun run dojo sync [--check]           write the dojo skills, commands and guard for other agents
- *   bun <dojo>/scripts/dojo.ts init [--dir tools/dojo]   set up a repo: script, hooks, plugin, then sync
+ *   dojo init [--dir tools/dojo]          set up a repo: the submodule, script, hooks, plugin, then sync
+ *   dojo version                          this copy's version, and where it runs from
  *
  * This is the CLI of the dojo plugin: its skills run it, and its hooks call
  * `brief --hook` at session start and `guard` before each tool call
@@ -31,7 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sync } from "./agents";
-import { DEFAULT_DIR, init } from "./init";
+import { DEFAULT_DIR, init, submoduleUrl } from "./init";
 import { chooseModel, complete, ollamaModels, parseSpec, saveModel, savedModel, showSpec } from "./models";
 import {
   type Task,
@@ -47,6 +48,9 @@ import {
 
 /** The plugin's folder: its skills are the tutor's rules, for agents and for `dojo ask`. */
 export const PLUGIN_DIR = join(import.meta.dir, "..");
+
+/** This copy's version, from its package.json: releases are tagged `v<version>`. */
+export const VERSION: string = JSON.parse(readFileSync(join(PLUGIN_DIR, "package.json"), "utf8")).version;
 
 export const EXERCISES_DIR = "docs/learning/exercises";
 export const SANDBOX_DIR = "sandbox/playground";
@@ -787,15 +791,30 @@ function syncCommand(rootDir: string, a: Args): number {
   return 0;
 }
 
+/** Adds dojo as a submodule at `dir`, at this copy's release, for `dojo init` run from an installed dojo. */
+function addSubmodule(rootDir: string, dir: string): boolean {
+  const git = (...args: string[]) => Bun.spawnSync({ cmd: ["git", ...args], cwd: rootDir, stdout: "pipe", stderr: "pipe" });
+  const origin = git("remote", "get-url", "origin").stdout.toString().trim();
+  const url = submoduleUrl(origin);
+  console.log(`Adding dojo v${VERSION} at ${dir} (git submodule, from ${url})…`);
+  const added = git("submodule", "add", url, dir);
+  if (added.exitCode !== 0) {
+    const why = added.stderr.toString().trim().split("\n").pop();
+    console.error(`Couldn't add it (${why}). Add it yourself: git submodule add ${url} ${dir} && git -C ${dir} checkout v${VERSION}`);
+    return false;
+  }
+  if (git("-C", dir, "checkout", "-q", `v${VERSION}`).exitCode !== 0) {
+    console.error(yellow(`There is no release v${VERSION}, so ${dir} is on dojo's default branch. Pin it to a release: git -C ${dir} checkout v<version>`));
+  }
+  return true;
+}
+
 /** `dojo init`: makes this repo a dojo repo (init.ts), then writes every agent's files. */
 function initCommand(rootDir: string, a: Args): number {
   const here = relative(rootDir, PLUGIN_DIR).split("\\").join("/");
   const given = flag(a, "dir");
   const dir = given && given !== "true" ? given.replace(/\/+$/, "") : here && !here.startsWith("..") ? here : DEFAULT_DIR;
-  if (!existsSync(join(rootDir, dir, "scripts/dojo.ts"))) {
-    console.error(`dojo isn't at ${dir}. Add it there first: git submodule add ../dojo.git ${dir}`);
-    return 1;
-  }
+  if (!existsSync(join(rootDir, dir, "scripts/dojo.ts")) && !addSubmodule(rootDir, dir)) return 1;
   const changed = init(rootDir, dir);
   mkdirSync(join(rootDir, EXERCISES_DIR), { recursive: true });
   syncAgents(rootDir);
@@ -980,6 +999,11 @@ async function main(argv: string[]): Promise<number> {
       return syncCommand(rootDir, a);
     case "init":
       return initCommand(rootDir, a);
+    case "version":
+    case "--version":
+    case "-v":
+      console.log(`dojo ${VERSION} (${PLUGIN_DIR})`);
+      return 0;
     case "brief": {
       try {
         const text = brief(load(rootDir, true), (ex) => quickProgress(rootDir, ex), readmeFor(rootDir));
@@ -1009,7 +1033,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
       return 0;
     default:
-      console.error(`Unknown command "${command}". Commands: list, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init. \`bun run dojo help\` says more.`);
+      console.error(`Unknown command "${command}". Commands: list, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init, version. \`bun run dojo help\` says more.`);
       return 1;
   }
 }
