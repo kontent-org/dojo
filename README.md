@@ -61,7 +61,7 @@ This repo is a plugin marketplace (`kontent`, in `.claude-plugin/marketplace.jso
 claude plugin install dojo@kontent --scope project   # or /plugin install dojo@kontent in a session
 ```
 
-It is read from `tools/dojo` in your checkout, so moving the submodule updates it; `/reload-plugins` picks up changes in a running session. `claude plugin details dojo@kontent` shows what it adds.
+Claude Code installs it from `tools/dojo` into its own plugin cache, by version, so moving the submodule doesn't change what a session sees on its own. After the submodule moves to a new release, each person runs `claude plugin update dojo@kontent --scope project` and restarts Claude Code. `claude plugin details dojo@kontent` shows the version and skills a session gets.
 
 | Type | To |
 |---|---|
