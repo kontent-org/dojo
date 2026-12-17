@@ -1,0 +1,135 @@
+/**
+ * `dojo init`: sets up a repo to use dojo, from wherever dojo sits in it
+ * (`tools/dojo`, a git submodule, by default). It writes:
+ *
+ *   package.json             a `dojo` script, so `bun run dojo` works
+ *   .claude/settings.json    dojo's folder as the `kontent` plugin marketplace, and `dojo@kontent` on
+ *   .codex/hooks.json        Codex: the session brief and the guard
+ *   .gemini/settings.json    Gemini CLI: AGENTS.md as context, the brief and the guard
+ *   .github/hooks/dojo.json  GitHub Copilot: the brief and the guard
+ *   .gitignore               sandbox/, where `dojo play` writes warm-ups
+ *
+ * It merges into files that exist: it replaces only its own hooks (those that
+ * run dojo.ts) and leaves every other key and hook alone, so running it again
+ * changes nothing. Then `dojo sync` writes the skills and commands.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export const DEFAULT_DIR = "tools/dojo";
+
+type Json = Record<string, any>;
+type Hook = Json;
+
+/** Every hook runs from the repo's root, and lets the call through when dojo or bun is missing. */
+const AT_ROOT = 'cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" && ';
+export const briefCommand = (dir: string, extra = "") =>
+  `${AT_ROOT}[ -f ${dir}/scripts/dojo.ts ] && command -v bun >/dev/null && bun ${dir}/scripts/dojo.ts brief --hook${extra} || true`;
+export const guardCommand = (dir: string) =>
+  `${AT_ROOT}{ [ ! -f ${dir}/scripts/dojo.ts ] || ! command -v bun >/dev/null || bun ${dir}/scripts/dojo.ts guard; }`;
+
+const ours = (entry: unknown) => JSON.stringify(entry).includes("scripts/dojo.ts");
+
+/** An event's hook list with dojo's entries replaced by `mine`, the rest kept in order. */
+export function withHooks(list: Hook[] | undefined, mine: Hook[]): Hook[] {
+  return [...(list ?? []).filter((h) => !ours(h)), ...mine];
+}
+
+export function claudeSettings(current: Json, dir: string): Json {
+  return {
+    ...current,
+    extraKnownMarketplaces: {
+      ...current.extraKnownMarketplaces,
+      kontent: { source: { source: "directory", path: `./${dir}` } },
+    },
+    enabledPlugins: { ...current.enabledPlugins, "dojo@kontent": true },
+  };
+}
+
+export function codexHooks(current: Json, dir: string): Json {
+  const hooks = current.hooks ?? {};
+  return {
+    ...current,
+    hooks: {
+      ...hooks,
+      SessionStart: withHooks(hooks.SessionStart, [
+        { hooks: [{ type: "command", command: briefCommand(dir), timeout: 15, statusMessage: "Reading the exercises" }] },
+      ]),
+      PreToolUse: withHooks(hooks.PreToolUse, [
+        {
+          matcher: "Edit|Write|apply_patch|Bash|shell|exec_command",
+          hooks: [{ type: "command", command: guardCommand(dir), timeout: 10, statusMessage: "Checking reserved code" }],
+        },
+      ]),
+    },
+  };
+}
+
+export function geminiSettings(current: Json, dir: string): Json {
+  const hooks = current.hooks ?? {};
+  const names: string[] = [current.context?.fileName ?? []].flat();
+  return {
+    ...current,
+    context: { ...current.context, fileName: names.includes("AGENTS.md") ? names : ["AGENTS.md", ...names, "GEMINI.md"].filter((n, i, a) => a.indexOf(n) === i) },
+    hooks: {
+      ...hooks,
+      SessionStart: withHooks(hooks.SessionStart, [
+        { hooks: [{ type: "command", name: "dojo-brief", command: briefCommand(dir), timeout: 15000 }] },
+      ]),
+      BeforeTool: withHooks(hooks.BeforeTool, [
+        {
+          matcher: "write_file|replace|edit|run_shell_command",
+          hooks: [{ type: "command", name: "dojo-guard", command: guardCommand(dir), timeout: 10000 }],
+        },
+      ]),
+    },
+  };
+}
+
+export const copilotHooks = (dir: string): Json => ({
+  version: 1,
+  hooks: {
+    sessionStart: [{ type: "command", bash: briefCommand(dir, " --format copilot"), timeoutSec: 15 }],
+    preToolUse: [{ type: "command", bash: guardCommand(dir), timeoutSec: 10 }],
+  },
+});
+
+export function packageJson(current: Json, dir: string): Json {
+  return { ...(Object.keys(current).length ? current : { private: true }), scripts: { ...current.scripts, dojo: `bun ${dir}/scripts/dojo.ts` } };
+}
+
+export function gitignore(current: string): string {
+  if (/^\/?sandbox\/?$/m.test(current)) return current;
+  return `${current}${current && !current.endsWith("\n") ? "\n" : ""}\n# dojo play's warm-ups\nsandbox/\n`;
+}
+
+/** Every file `init` writes, by path from the repo root, with its new text. */
+export function plan(rootDir: string, dir: string): Map<string, string> {
+  const read = (path: string) => (existsSync(join(rootDir, path)) ? readFileSync(join(rootDir, path), "utf8") : null);
+  const json = (path: string): Json => {
+    const text = read(path);
+    return text ? JSON.parse(text) : {};
+  };
+  const show = (value: Json) => `${JSON.stringify(value, null, 2)}\n`;
+  return new Map([
+    ["package.json", show(packageJson(json("package.json"), dir))],
+    [".claude/settings.json", show(claudeSettings(json(".claude/settings.json"), dir))],
+    [".codex/hooks.json", show(codexHooks(json(".codex/hooks.json"), dir))],
+    [".gemini/settings.json", show(geminiSettings(json(".gemini/settings.json"), dir))],
+    [".github/hooks/dojo.json", show(copilotHooks(dir))],
+    [".gitignore", gitignore(read(".gitignore") ?? "")],
+  ]);
+}
+
+/** Writes the plan; returns the paths it changed. */
+export function init(rootDir: string, dir: string): string[] {
+  const changed: string[] = [];
+  for (const [path, text] of plan(rootDir, dir)) {
+    const abs = join(rootDir, path);
+    if (existsSync(abs) && readFileSync(abs, "utf8") === text) continue;
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, text);
+    changed.push(path);
+  }
+  return changed;
+}

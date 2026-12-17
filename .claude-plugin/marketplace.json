@@ -1,0 +1,14 @@
+{
+  "name": "kontent",
+  "description": "Kontent's internal Claude Code plugins",
+  "owner": {
+    "name": "Kontent"
+  },
+  "plugins": [
+    {
+      "name": "dojo",
+      "source": "./",
+      "description": "Learn by building: code reserved for a person to write, with Claude as tutor, debugger and test writer, never the author"
+    }
+  ]
+}

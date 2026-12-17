@@ -1,0 +1,1024 @@
+#!/usr/bin/env bun
+/**
+ * Dojo: code that a person writes themselves to learn it, with agents as guides.
+ * The why and the workflow are in this repo's README.md (kontent-org/dojo).
+ *
+ * An exercise reserves files for one person. While it is active, agents guide,
+ * debug and write tests, and a hook stops them from writing the reserved code.
+ *
+ *   bun run dojo                          the exercises, whose they are, how far along
+ *   bun run dojo status [id]              run the tests: done, next, and why the next one fails
+ *   bun run dojo next [id]                the next mini-project, from the lesson
+ *   bun run dojo play [id] [step] [--run] a warm-up file in sandbox/, or compile and run it
+ *   bun run dojo new <id> …               reserve code for a person (after scaffolding it)
+ *   bun run dojo unlock <id> --reason …   let agents write it (a person runs this, never an agent)
+ *   bun run dojo lock <id>                reserve it again
+ *   bun run dojo done <id>                every test passes: release the files
+ *
+ *   bun run dojo hint [id] [step] [words] a hint from any model, one rung at a time
+ *   bun run dojo debug|review|ask [id] [words]   the same tutor, for a failure, a review, a question
+ *   bun run dojo model [provider:model]   which model they use: Claude, OpenAI, Gemini, Ollama (local)
+ *   bun run dojo sync [--check]           write the dojo skills, commands and guard for other agents
+ *   bun <dojo>/scripts/dojo.ts init [--dir tools/dojo]   set up a repo: script, hooks, plugin, then sync
+ *
+ * This is the CLI of the dojo plugin: its skills run it, and its hooks call
+ * `brief --hook` at session start and `guard` before each tool call
+ * (hooks/hooks.json for Claude Code; `init` writes them for Codex, Gemini CLI
+ * and Copilot). Both exit 0 on their
+ * own failures, so a broken hook never blocks anyone's session; `guard` exits
+ * 2 only to refuse a write to reserved code.
+ */
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { sync } from "./agents";
+import { DEFAULT_DIR, init } from "./init";
+import { chooseModel, complete, ollamaModels, parseSpec, saveModel, savedModel, showSpec } from "./models";
+import {
+  type Task,
+  buildPrompt,
+  declaredNames,
+  functionSource,
+  nextRung,
+  readRungs,
+  redact,
+  rungsFile,
+  writeRungs,
+} from "./tutor";
+
+/** The plugin's folder: its skills are the tutor's rules, for agents and for `dojo ask`. */
+export const PLUGIN_DIR = join(import.meta.dir, "..");
+
+export const EXERCISES_DIR = "docs/learning/exercises";
+export const SANDBOX_DIR = "sandbox/playground";
+
+export type State = "active" | "unlocked" | "done";
+export type Step = { n: number; test: string };
+export type Exercise = {
+  id: string;
+  title: string;
+  owner: string;
+  state: State;
+  lesson?: string;
+  /** Files only the owner writes while the exercise is active. */
+  reserved: string[];
+  tests: {
+    /** `cargo` reads each test's result; `command` only knows pass or fail. */
+    runner: "cargo" | "command";
+    file: string;
+    /** Folder to run in, from the repo root. */
+    cwd?: string;
+    run: string[];
+  };
+  steps: Step[];
+  history: { date: string; by: string; event: string; reason?: string }[];
+};
+
+// ---------------------------------------------------------------- reading tests
+
+export type TestFn = { name: string; line: number; ignoreLine: number | null };
+
+/** The `#[test]` functions in a Rust file, in order, and the line of each one's `#[ignore]`, if any. */
+export function rustTests(source: string): TestFn[] {
+  const out: TestFn[] = [];
+  let attrs: { text: string; line: number }[] = [];
+  source.split("\n").forEach((raw, i) => {
+    const line = raw.trim();
+    if (line.startsWith("#[")) {
+      attrs.push({ text: line, line: i + 1 });
+      return;
+    }
+    if (!line || line.startsWith("//")) return;
+    const fn = /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/.exec(line);
+    if (fn && attrs.some((a) => /^#\[(?:\w+::)*test\b/.test(a.text))) {
+      const ignore = attrs.find((a) => /^#\[ignore\b/.test(a.text));
+      out.push({ name: fn[1], line: i + 1, ignoreLine: ignore?.line ?? null });
+    }
+    attrs = [];
+  });
+  return out;
+}
+
+export type Result = "ok" | "failed" | "ignored";
+
+/** Each test's result from `cargo test` output, by its name without the module path. */
+export function cargoResults(output: string): Map<string, Result> {
+  const out = new Map<string, Result>();
+  for (const m of output.matchAll(/^test (\S+) \.\.\. (ok|FAILED|ignored)/gm)) {
+    const name = m[1].split("::").pop() ?? m[1];
+    out.set(name, m[2] === "ok" ? "ok" : m[2] === "FAILED" ? "failed" : "ignored");
+  }
+  return out;
+}
+
+/** What a failing test printed: its panic message and the line it failed at. */
+export function cargoFailure(output: string, name: string): string {
+  const start = new RegExp(`^---- (?:\\S+::)?${name} stdout ----$`, "m").exec(output);
+  if (!start) return "";
+  const rest = output.slice(start.index + start[0].length);
+  const end = rest.search(/^(---- \S+ stdout ----|failures:|successes:)$/m);
+  return (end >= 0 ? rest.slice(0, end) : rest)
+    .split("\n")
+    .filter((l) => !l.startsWith("note: run with `RUST_BACKTRACE"))
+    .join("\n")
+    .trim();
+}
+
+/** The first compiler errors, if the code doesn't compile. */
+export function compileErrors(output: string): string | null {
+  if (!/error: could not compile/.test(output)) return null;
+  const lines = output.split("\n");
+  const first = lines.findIndex((l) => /^error(\[E\d+\])?:/.test(l));
+  if (first < 0) return null;
+  const out: string[] = [];
+  for (const l of lines.slice(first)) {
+    if (/^error: could not compile/.test(l) || out.length >= 40) break;
+    out.push(l);
+  }
+  return out.join("\n").trim();
+}
+
+/** Counts the placeholders left for the person: `todo!()`, `unimplemented!()`, `raise NotImplementedError`. */
+export const placeholders = (source: string) =>
+  source
+    .split("\n")
+    .filter((l) => !/^\s*(\/\/|#(?!\[))/.test(l))
+    .join("\n")
+    .match(/\btodo!\s*\(|\bunimplemented!\s*\(|\braise NotImplementedError\b/g)?.length ?? 0;
+
+// ---------------------------------------------------------------- steps
+
+export type StepState = "done" | "failing" | "ready" | "todo" | "missing" | "unknown";
+export type StepStatus = Step & { state: StepState; test_fn?: TestFn };
+
+/**
+ * Where each mini-project stands. A test still `#[ignore]`d is to do; if it
+ * already passes, it is ready: delete its ignore line. Without results (the
+ * code doesn't compile), an un-ignored test is unknown.
+ */
+export function stepStates(steps: Step[], tests: TestFn[], results: Map<string, Result> | null): StepStatus[] {
+  return steps.map((step) => {
+    const fn = tests.find((t) => t.name === step.test);
+    if (!fn) return { ...step, state: "missing" };
+    const r = results?.get(step.test);
+    let state: StepState;
+    if (fn.ignoreLine !== null) state = r === "ok" ? "ready" : "todo";
+    else if (!results || r === undefined) state = "unknown";
+    else state = r === "ok" ? "done" : "failing";
+    return { ...step, state, test_fn: fn };
+  });
+}
+
+/** The mini-projects as the lesson numbers them (`### 3 · \`name\``), or the tests in file order. */
+export function stepsFrom(lesson: string | null, tests: TestFn[]): Step[] {
+  const names = new Set(tests.map((t) => t.name));
+  const fromLesson: Step[] = [];
+  for (const m of (lesson ?? "").matchAll(/^#{2,4}\s+(\d+)\s*[·.:)-]\s*`(\w+)`/gm)) {
+    if (names.has(m[2]) && !fromLesson.some((s) => s.test === m[2])) fromLesson.push({ n: Number(m[1]), test: m[2] });
+  }
+  if (fromLesson.length) {
+    // Tests the lesson doesn't cover still count, after the ones it does.
+    let n = Math.max(...fromLesson.map((s) => s.n));
+    for (const t of tests) if (!fromLesson.some((s) => s.test === t.name)) fromLesson.push({ n: ++n, test: t.name });
+    return fromLesson;
+  }
+  return tests.map((t, i) => ({ n: i + 1, test: t.name }));
+}
+
+/** The lesson's section for a test: from its heading to the next heading of the same level or higher. */
+export function lessonSection(lesson: string, test: string): string | null {
+  const lines = lesson.split("\n");
+  const at = lines.findIndex((l) => /^#{2,4}\s/.test(l) && l.includes(`\`${test}\``));
+  if (at < 0) return null;
+  const level = /^#+/.exec(lines[at])![0].length;
+  let end = lines.length;
+  for (let i = at + 1; i < lines.length; i++) {
+    const h = /^(#+)\s/.exec(lines[i]);
+    if (h && h[1].length <= level) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(at, end).join("\n").trim();
+}
+
+/** The `**Warm-up:**` paragraph of a lesson section. */
+export function warmUp(section: string): string | null {
+  const m = /\*\*Warm-up:?\*\*:?\s*([\s\S]*?)(?:\n\s*\n|$)/.exec(section);
+  return m ? m[1].trim() : null;
+}
+
+// ---------------------------------------------------------------- the guard
+
+export type HookInput = {
+  tool_name?: string;
+  tool_input?: Record<string, unknown>;
+  cwd?: string;
+  /** GitHub Copilot's hooks name these `toolName` and `toolArgs` (an object, or JSON text). */
+  toolName?: string;
+  toolArgs?: unknown;
+};
+
+/** One shape for every agent's hook input: Claude Code, Codex, Gemini CLI and Copilot. */
+export function normalize(input: HookInput): HookInput {
+  if (input.tool_name !== undefined || input.toolName === undefined) return input;
+  let args = input.toolArgs;
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      args = { command: args };
+    }
+  }
+  return { tool_name: input.toolName, tool_input: (args ?? {}) as Record<string, unknown>, cwd: input.cwd };
+}
+
+/** Where each agent's tools put the file they write. */
+const PATH_KEYS = ["file_path", "path", "filePath", "absolute_path", "target_file", "notebook_path"];
+
+const str = (v: unknown) => (typeof v === "string" ? v : Array.isArray(v) ? v.join(" ") : "");
+
+/** Files a patch in the apply_patch format adds, updates, deletes or moves to. */
+export const patchPaths = (patch: string) =>
+  [...patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm)].map((m) =>
+    (m[1] ?? m[2]).trim(),
+  );
+
+/** A path as the repo names it, from an absolute path or one relative to `cwd`. */
+export function repoPath(path: string, root: string, cwd: string): string {
+  const abs = isAbsolute(path) ? path : resolve(cwd, path);
+  return relative(root, abs).split("\\").join("/");
+}
+
+/** Tools that only read. Any other tool that names a reserved file is treated as writing it. */
+const READS =
+  /^(?:Read|Grep|Glob|LS|NotebookRead|View|read_file|read_many_files|list_dir|list_directory|grep_search|file_search|search_file_content|web_fetch|google_web_search)$/i;
+
+/** Shell commands that may change a file they name. Reading (cat, grep, sed -n) is left alone. */
+const WRITES =
+  /(?:^|[^0-9&])>{1,2}\s*(?!\/dev\/null|&)[^\s|;&]|\btee\b|\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+-\w*i|\b(?:mv|cp|rm|truncate|dd|patch|install|ln)\s|\bgit\s+(?:checkout|restore|apply|stash|reset|cherry-pick|revert|am)\b|\bapply_patch\b/;
+
+/** An inline script (`python3 -c "…"`, `node -e "…"`), whose quoted code may write any file it names. */
+const INLINE = /\b(?:python3?|node|ruby|perl|bun)\s+(?:-\w+\s+)*(?:-[ce]|--eval)\b/;
+
+/** The command with heredoc bodies and quoted strings taken out: what the shell runs, not text it passes on. */
+export const unquoted = (command: string) =>
+  command
+    .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$|\))/g, "")
+    .replace(/"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g, "");
+
+/** Whether a shell command runs `dojo unlock`, rather than mentioning it in a message or a file it writes. */
+export const runsUnlock = (command: string) =>
+  /(?:^|[;&|(\n]|\b(?:then|do|else))\s*(?:\w+=\S*\s+)*(?:bunx?\s+(?:run\s+)?)?(?:\S*\/)?dojo(?:\.ts)?\s+unlock\b/.test(
+    unquoted(command),
+  );
+
+/** A shell command that names `file` by its path, or by its last two or more path segments. */
+function names(command: string, file: string): boolean {
+  const parts = file.split("/");
+  for (let i = 0; i <= parts.length - 2; i++) if (command.includes(parts.slice(i).join("/"))) return true;
+  return false;
+}
+
+/**
+ * Why a tool call must not run, or null to let it. Agents may read reserved
+ * files, run the tests and write everything else; they may not write a
+ * reserved file of an active exercise, or unlock an exercise themselves.
+ */
+export function guard(raw: HookInput, exercises: Exercise[], root: string): string | null {
+  const input = normalize(raw);
+  const ti = input.tool_input ?? {};
+  const cwd = input.cwd ?? root;
+  const command = str(ti.command) || str(ti.cmd);
+
+  if (command && runsUnlock(command)) {
+    return "Only a person unlocks an exercise: it is their choice to stop writing it themselves. Ask them to run `bun run dojo unlock <id> --reason \"…\"` in their own terminal (in Claude Code, typed after `!`).";
+  }
+
+  const active = exercises.filter((e) => e.state === "active");
+  if (!active.length || READS.test(input.tool_name ?? "")) return null;
+
+  const written = [
+    ...PATH_KEYS.map((k) => str(ti[k])).filter(Boolean),
+    ...patchPaths([str(ti.patch), str(ti.input), command].join("\n")),
+  ].map((p) => repoPath(p, root, cwd));
+
+  const bare = unquoted(command);
+  for (const ex of active) {
+    for (const file of ex.reserved) {
+      const hit =
+        written.some((p) => p === file || p.endsWith(`/${file}`)) ||
+        (bare !== "" && WRITES.test(bare) && names(bare, file)) ||
+        (INLINE.test(bare) && names(command, file));
+      if (hit) return refusal(ex, file);
+    }
+  }
+  return null;
+}
+
+export const refusal = (ex: Exercise, file: string) =>
+  `\`${file}\` is reserved: ${ex.owner} is writing it themselves to learn it (exercise "${ex.id}", ${EXERCISES_DIR}/${ex.id}.json). Don't write this code, not even a line. Guide instead: explain the idea, give an example about something unrelated, point at what is wrong in their code and say why in words, or write tests. If they want you to write it, they unlock it themselves: \`bun run dojo unlock ${ex.id} --reason "…"\`.`;
+
+// ---------------------------------------------------------------- the brief for agents
+
+/** Where the workflow is explained: dojo's README, by its path when dojo sits in the repo. */
+export function readmeFor(rootDir: string): string {
+  const path = relative(rootDir, join(PLUGIN_DIR, "README.md")).split("\\").join("/");
+  return path.startsWith("..") || isAbsolute(path) ? "dojo's README (kontent-org/dojo)" : path;
+}
+
+export function brief(
+  exercises: Exercise[],
+  progress: (ex: Exercise) => string,
+  readme = "dojo's README (kontent-org/dojo)",
+): string | null {
+  const live = exercises.filter((e) => e.state !== "done");
+  if (!live.length) return null;
+  const out = [
+    "# Exercises: code a person writes themselves",
+    "",
+    `Some code here is reserved: a person is writing it to learn it (${readme}). While an exercise is active, agents guide and don't write the reserved files; a hook refuses the edit. Everything else in the repo is unchanged.`,
+    "",
+  ];
+  for (const ex of live) {
+    out.push(
+      `- **${ex.id}**: ${ex.title}. ${ex.state === "active" ? `${ex.owner} writes ${ex.reserved.map((f) => `\`${f}\``).join(", ")}.` : `Unlocked by ${ex.history.findLast((h) => h.event === "unlock")?.by ?? "its owner"}: agents may write it (${ex.history.findLast((h) => h.event === "unlock")?.reason ?? "no reason given"}).`} ${progress(ex)}${ex.lesson ? ` Lesson: ${ex.lesson}.` : ""}`,
+    );
+  }
+  out.push(
+    "",
+    "## How to help with an active exercise",
+    "",
+    "Whoever asks, the owner or a teammate:",
+    "- **Explain.** What a test checks and why, the concept behind it, with small examples about unrelated things (fruit, weather, a shop). Never examples on the exercise's own types: that hands over the answer.",
+    "- **Hint one rung at a time**, and go to the next only when asked: 1. which idea or doc applies; 2. an example of that idea on something unrelated; 3. where in their code the problem is, and why, in words. Never the code itself.",
+    "- **Debug.** Run `bun run dojo status <id>`, read their code and the failure, and explain the cause. Don't write the fix.",
+    "- **Review.** Comment on what they wrote: correctness, idiom, edge cases the tests miss. Suggest in words.",
+    "- **Tests and scaffolding are yours** when asked: tests, fixtures, docs, and code outside the reserved files.",
+    '- **"Just write it"?** Tell them to unlock it themselves: `! bun run dojo unlock <id> --reason "…"`. Never run unlock yourself. Once unlocked, help fully.',
+    "- `bun run dojo next <id>` prints the next mini-project from the lesson; `bun run dojo play <id>` makes a warm-up file in `sandbox/`.",
+    "- The person can also ask for this help directly: `/dojo:hint` and the like in Claude Code and Gemini CLI, the `dojo-hint` skill and the like in other agents, or `bun run dojo hint` from a terminal with any model. Mention them when they'd help.",
+  );
+  return out.join("\n");
+}
+
+// ---------------------------------------------------------------- the exercise files
+
+export function validate(ex: unknown, file: string): Exercise {
+  const e = ex as Partial<Exercise>;
+  const missing = (["id", "title", "owner", "state", "reserved", "tests", "steps"] as const).filter(
+    (k) => e[k] === undefined,
+  );
+  if (missing.length) throw new Error(`${file} needs ${missing.join(", ")}`);
+  if (!["active", "unlocked", "done"].includes(e.state!)) throw new Error(`${file}: state is active, unlocked or done`);
+  if (!e.tests!.file || !Array.isArray(e.tests!.run)) throw new Error(`${file}: tests needs file and run`);
+  return { history: [], ...e } as Exercise;
+}
+
+function root(): string {
+  const r = Bun.spawnSync({ cmd: ["git", "rev-parse", "--show-toplevel"], stdout: "pipe", stderr: "pipe" });
+  return r.exitCode === 0 ? r.stdout.toString().trim() : process.cwd();
+}
+
+function load(rootDir: string, quiet = false): Exercise[] {
+  const dir = join(rootDir, EXERCISES_DIR);
+  if (!existsSync(dir)) return [];
+  const out: Exercise[] = [];
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) {
+    try {
+      out.push(validate(JSON.parse(readFileSync(join(dir, name), "utf8")), `${EXERCISES_DIR}/${name}`));
+    } catch (e) {
+      if (!quiet) console.error(`Skipped ${EXERCISES_DIR}/${name}: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}
+
+const save = (rootDir: string, ex: Exercise) =>
+  writeFileSync(join(rootDir, EXERCISES_DIR, `${ex.id}.json`), `${JSON.stringify(ex, null, 2)}\n`);
+
+const read = (rootDir: string, path: string | undefined) =>
+  path && existsSync(join(rootDir, path)) ? readFileSync(join(rootDir, path), "utf8") : null;
+
+const who = () =>
+  Bun.spawnSync({ cmd: ["git", "config", "user.name"], stdout: "pipe" }).stdout.toString().trim() || "someone";
+const today = () => new Date().toLocaleDateString("en-CA");
+
+function testsOf(rootDir: string, ex: Exercise): TestFn[] {
+  const src = read(rootDir, ex.tests.file);
+  return src && ex.tests.runner === "cargo" ? rustTests(src) : [];
+}
+
+const left = (rootDir: string, ex: Exercise) =>
+  ex.reserved.reduce((n, f) => n + placeholders(read(rootDir, f) ?? ""), 0);
+
+/** Progress without running anything: tests un-ignored, placeholders left. */
+function quickProgress(rootDir: string, ex: Exercise): string {
+  const tests = testsOf(rootDir, ex);
+  const parts: string[] = [];
+  if (tests.length) {
+    const open = ex.steps.filter((s) => tests.find((t) => t.name === s.test)?.ignoreLine === null).length;
+    parts.push(`${open} of ${ex.steps.length} tests un-ignored`);
+  }
+  const n = left(rootDir, ex);
+  if (n) parts.push(`${n} placeholder${n === 1 ? "" : "s"} left`);
+  return parts.length ? `${parts.join(", ")}.` : "";
+}
+
+// ---------------------------------------------------------------- output
+
+const tty = process.stdout.isTTY;
+const paint = (code: string) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
+const bold = paint("1");
+const dim = paint("2");
+const green = paint("32");
+const red = paint("31");
+const yellow = paint("33");
+
+const MARK: Record<StepState, string> = {
+  done: green("✓"),
+  failing: red("✗"),
+  ready: yellow("↑"),
+  todo: dim("·"),
+  missing: red("?"),
+  unknown: yellow("?"),
+};
+
+function describe(s: StepStatus, testFile: string): string {
+  switch (s.state) {
+    case "done":
+      return "passes";
+    case "failing":
+      return red("fails");
+    case "ready":
+      return yellow(`passes: delete its #[ignore] (${testFile}:${s.test_fn?.ignoreLine})`);
+    case "todo":
+      return dim("to do");
+    case "missing":
+      return red(`not in ${testFile}`);
+    case "unknown":
+      return yellow("didn't run");
+  }
+}
+
+const indent = (text: string, by = "    ") =>
+  text
+    .split("\n")
+    .map((l) => by + l)
+    .join("\n");
+
+// ---------------------------------------------------------------- commands
+
+type Args = { positional: string[]; flags: Map<string, string[]> };
+function parse(argv: string[]): Args {
+  const positional: string[] = [];
+  const flags = new Map<string, string[]>();
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const [k, inline] = a.slice(2).split("=", 2);
+      const v = inline ?? (argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "true");
+      flags.set(k, [...(flags.get(k) ?? []), v]);
+    } else positional.push(a);
+  }
+  return { positional, flags };
+}
+const flag = (a: Args, k: string) => a.flags.get(k)?.at(-1);
+
+/** The exercise named, or the one obviously meant: the only active one, or the only active one of yours. */
+function pick(exercises: Exercise[], id: string | undefined): Exercise {
+  if (id) {
+    const ex = exercises.find((e) => e.id === id);
+    if (!ex) throw new Error(`No exercise "${id}". There are: ${exercises.map((e) => e.id).join(", ") || "none"}.`);
+    return ex;
+  }
+  const live = exercises.filter((e) => e.state !== "done");
+  const mine = live.filter((e) => e.owner === who());
+  if (mine.length === 1) return mine[0];
+  if (live.length === 1) return live[0];
+  throw new Error(
+    live.length
+      ? `Which exercise? ${live.map((e) => e.id).join(", ")}`
+      : `No exercises in progress. \`bun run dojo new\` starts one (${readmeFor(root())}).`,
+  );
+}
+
+/** Splits positionals into an exercise id and a step (a number or a test name). */
+function target(exercises: Exercise[], a: Args): { ex: Exercise; step?: string } {
+  const [x, y] = a.positional;
+  if (x && exercises.some((e) => e.id === x)) return { ex: pick(exercises, x), step: y };
+  return { ex: pick(exercises, undefined), step: x };
+}
+
+type Run = { results: Map<string, Result> | null; output: string; ok: boolean; errors: string | null };
+
+function runTests(rootDir: string, ex: Exercise): Run {
+  let cmd = [...ex.tests.run];
+  if (ex.tests.runner === "cargo" && !cmd.includes("--include-ignored")) {
+    cmd = cmd.includes("--") ? [...cmd, "--include-ignored"] : [...cmd, "--", "--include-ignored"];
+  }
+  console.error(dim(`Running ${cmd.join(" ")}${ex.tests.cwd ? ` in ${ex.tests.cwd}/` : ""}…`));
+  const r = Bun.spawnSync({
+    cmd,
+    cwd: join(rootDir, ex.tests.cwd ?? "."),
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 15 * 60_000,
+  });
+  const output = `${r.stdout.toString()}\n${r.stderr.toString()}`;
+  if (ex.tests.runner !== "cargo") return { results: null, output, ok: r.exitCode === 0, errors: null };
+  const errors = compileErrors(output);
+  const results = cargoResults(output);
+  return { results: errors || !results.size ? null : results, output, ok: r.exitCode === 0, errors };
+}
+
+function header(rootDir: string, ex: Exercise) {
+  const state = ex.state === "active" ? "" : ex.state === "unlocked" ? yellow(" · unlocked") : green(" · done");
+  console.log(`${bold(ex.title)} ${dim(`(${ex.id})`)} · ${ex.owner}${state}`);
+  console.log(dim(`Reserved: ${ex.reserved.join(", ")}${ex.lesson ? ` · Lesson: ${ex.lesson}` : ""}`));
+  const n = left(rootDir, ex);
+  if (n) console.log(dim(`${n} placeholder${n === 1 ? "" : "s"} (todo!) left to write`));
+}
+
+function list(rootDir: string): number {
+  const exercises = load(rootDir);
+  if (!exercises.length) {
+    console.log(`No exercises yet. ${readmeFor(rootDir)} says how to start one.`);
+    return 0;
+  }
+  for (const ex of exercises) {
+    const state = ex.state === "active" ? green("active") : ex.state === "unlocked" ? yellow("unlocked") : dim("done");
+    console.log(`${bold(ex.id)}  ${state}  ${ex.owner}  ${dim(ex.title)}`);
+    const p = quickProgress(rootDir, ex);
+    if (p && ex.state !== "done") console.log(`  ${p}`);
+  }
+  console.log(dim("\n`bun run dojo status <id>` runs the tests; `bun run dojo next <id>` shows what to do next."));
+  return 0;
+}
+
+function status(rootDir: string, a: Args): number {
+  const { ex } = target(load(rootDir), a);
+  header(rootDir, ex);
+  const run = runTests(rootDir, ex);
+  console.log("");
+
+  if (ex.tests.runner !== "cargo") {
+    console.log(run.ok ? green("The tests pass.") : red("The tests fail."));
+    if (!run.ok) console.log(indent(run.output.trim().split("\n").slice(-30).join("\n")));
+    return 0;
+  }
+
+  const steps = stepStates(ex.steps, testsOf(rootDir, ex), run.results);
+  const width = Math.max(...steps.map((s) => s.test.length));
+  for (const s of steps) {
+    console.log(`  ${MARK[s.state]} ${String(s.n).padStart(2)}  ${s.test.padEnd(width)}  ${describe(s, ex.tests.file)}`);
+  }
+  const done = steps.filter((s) => s.state === "done").length;
+  const next = steps.find((s) => s.state !== "done");
+  console.log(`\n${bold(`${done} of ${steps.length} done.`)}${next ? ` Next: ${next.n} · ${next.test} (\`bun run dojo next\`)` : ""}`);
+
+  if (run.errors) {
+    console.log(`\n${red("It doesn't compile yet:")}\n${indent(run.errors)}`);
+  }
+  const failing = steps.filter((s) => s.state === "failing").slice(0, 3);
+  for (const s of failing) {
+    const why = cargoFailure(run.output, s.test);
+    if (why) console.log(`\n${red(`Why ${s.n} · ${s.test} fails:`)}\n${indent(why.split("\n").slice(0, 15).join("\n"))}`);
+  }
+  if (!next && !left(rootDir, ex) && ex.state !== "done") console.log(green(`\nAll done. \`bun run dojo done ${ex.id}\` releases the files.`));
+  return 0;
+}
+
+function findStep(ex: Exercise, step: string | undefined, states: StepStatus[] | null): Step | undefined {
+  if (step !== undefined) return ex.steps.find((s) => String(s.n) === step || s.test === step);
+  return states?.find((s) => s.state !== "done") ?? ex.steps[0];
+}
+
+function next(rootDir: string, a: Args): number {
+  const { ex, step: wanted } = target(load(rootDir), a);
+  // Without running the tests: a step is done when its test is no longer ignored. `status` checks it passes.
+  const tests = testsOf(rootDir, ex);
+  const states = tests.length ? stepStates(ex.steps, tests, new Map(tests.map((t) => [t.name, "ok" as Result]))) : null;
+  const step = findStep(ex, wanted, states);
+  if (!step) {
+    console.error(`No step "${wanted}" in ${ex.id}. Steps: ${ex.steps.map((s) => s.n).join(", ")}.`);
+    return 1;
+  }
+  const fn = tests.find((t) => t.name === step.test);
+  console.log(`${bold(`${step.n} · ${step.test}`)} ${dim(`(${ex.id})`)}`);
+  if (fn) {
+    console.log(
+      dim(
+        `Test: ${ex.tests.file}:${fn.line}${fn.ignoreLine ? ` · delete line ${fn.ignoreLine} (#[ignore]) when you start` : " · un-ignored"}`,
+      ),
+    );
+  }
+  const lesson = read(rootDir, ex.lesson);
+  const section = lesson && lessonSection(lesson, step.test);
+  console.log(`\n${section ?? dim("The lesson has no section for this test. Read the test: it is the specification.")}`);
+  if (ex.tests.runner === "cargo") console.log(dim(`\nWarm up: bun run dojo play ${ex.id} ${step.n}`));
+  return 0;
+}
+
+function play(rootDir: string, a: Args): number {
+  const { ex, step: wanted } = target(load(rootDir), a);
+  const tests = testsOf(rootDir, ex);
+  const states = tests.length ? stepStates(ex.steps, tests, new Map(tests.map((t) => [t.name, "ok" as Result]))) : null;
+  const step = findStep(ex, wanted, states);
+  if (!step) {
+    console.error(`No step "${wanted}" in ${ex.id}.`);
+    return 1;
+  }
+  if (ex.tests.runner !== "cargo") {
+    console.error("Warm-up files are made for Rust exercises. Use the lesson's warm-up as it is.");
+    return 1;
+  }
+  const dir = join(rootDir, SANDBOX_DIR, ex.id);
+  const file = join(dir, `${String(step.n).padStart(2, "0")}-${step.test}.rs`);
+  const rel = relative(rootDir, file);
+
+  if (!existsSync(file)) {
+    const lesson = read(rootDir, ex.lesson);
+    const task = (lesson && warmUp(lessonSection(lesson, step.test) ?? "")) ?? "Try the idea this test needs on something unrelated.";
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      file,
+      `// Warm-up for ${step.n} · ${step.test} (${ex.lesson ?? ex.id})
+//
+${task
+  .split("\n")
+  .map((l) => `// ${l}`.trimEnd())
+  .join("\n")}
+//
+// Run it: bun run dojo play ${ex.id} ${step.n} --run
+// Or paste it into https://play.rust-lang.org
+
+fn main() {
+}
+`,
+    );
+    console.log(`Wrote ${rel}. Write the warm-up there, then: bun run dojo play ${ex.id} ${step.n} --run`);
+    return 0;
+  }
+  if (flag(a, "run") === undefined) {
+    console.log(`${rel} is there. Run it: bun run dojo play ${ex.id} ${step.n} --run`);
+    return 0;
+  }
+  const out = join(dir, "build", `${String(step.n).padStart(2, "0")}-${step.test}`);
+  mkdirSync(dirname(out), { recursive: true });
+  const c = Bun.spawnSync({ cmd: ["rustc", "--edition", "2024", file, "-o", out], stdout: "inherit", stderr: "inherit" });
+  if (c.exitCode !== 0) return c.exitCode ?? 1;
+  return Bun.spawnSync({ cmd: [out], stdout: "inherit", stderr: "inherit" }).exitCode ?? 0;
+}
+
+function create(rootDir: string, a: Args): number {
+  const id = a.positional[0];
+  const tests = flag(a, "tests");
+  const run = flag(a, "run");
+  const reserved = a.flags.get("reserve") ?? [];
+  if (!id || !/^[a-z0-9][a-z0-9-]*$/.test(id) || !tests || !run || !reserved.length) {
+    console.error(`Usage: bun run dojo new <id> --reserve <file> [--reserve <file>…] --tests <file> --run "<command>"
+                     [--cwd <dir>] [--lesson <file>] [--title "<title>"] [--owner <name>] [--runner cargo|command]
+
+  <id>        lowercase and dashes, like media-validation
+  --reserve   a file the person writes (repeat for more)
+  --tests     the file of tests that specify it
+  --run       the command that runs them, from --cwd (the repo root if left out)
+  --runner    cargo (the default when --run starts with cargo) reads each test; command only pass or fail`);
+    return 1;
+  }
+  if (load(rootDir, true).some((e) => e.id === id)) {
+    console.error(`${EXERCISES_DIR}/${id}.json already exists.`);
+    return 1;
+  }
+  const lesson = flag(a, "lesson");
+  for (const f of [...reserved, tests, ...(lesson ? [lesson] : [])]) {
+    if (!existsSync(join(rootDir, f))) {
+      console.error(`${f} doesn't exist. Paths are from the repo root.`);
+      return 1;
+    }
+  }
+  const cmd = run.split(/\s+/).filter(Boolean);
+  const runner = (flag(a, "runner") as Exercise["tests"]["runner"]) ?? (cmd[0] === "cargo" ? "cargo" : "command");
+  const fns = runner === "cargo" ? rustTests(read(rootDir, tests) ?? "") : [];
+  const lessonText = read(rootDir, lesson);
+  const ex: Exercise = {
+    id,
+    title: flag(a, "title") ?? /^#\s+(.+)$/m.exec(lessonText ?? "")?.[1]?.trim() ?? id,
+    owner: flag(a, "owner") ?? who(),
+    state: "active",
+    ...(lesson ? { lesson } : {}),
+    reserved,
+    tests: { runner, file: tests, ...(flag(a, "cwd") ? { cwd: flag(a, "cwd") } : {}), run: cmd },
+    steps: stepsFrom(lessonText, fns),
+    history: [{ date: today(), by: who(), event: "new" }],
+  };
+  mkdirSync(join(rootDir, EXERCISES_DIR), { recursive: true });
+  save(rootDir, ex);
+  syncAgents(rootDir);
+  console.log(`Wrote ${EXERCISES_DIR}/${id}.json: ${ex.steps.length} steps, ${reserved.join(", ")} reserved for ${ex.owner}.
+Commit it with the scaffold. From then on agents guide instead of writing ${reserved.length === 1 ? "that file" : "those files"}.`);
+  return 0;
+}
+
+function transition(rootDir: string, a: Args, event: "unlock" | "lock" | "done"): number {
+  const ex = pick(load(rootDir), a.positional[0]);
+  const reason = flag(a, "reason");
+  if (event === "unlock") {
+    if (!reason || reason === "true") {
+      console.error(`Say why, for the record: bun run dojo unlock ${ex.id} --reason "the demo is tomorrow"`);
+      return 1;
+    }
+    if (ex.state !== "active") {
+      console.error(`${ex.id} is ${ex.state}, not active.`);
+      return 1;
+    }
+    ex.state = "unlocked";
+  } else if (event === "lock") {
+    if (ex.state === "active") {
+      console.log(`${ex.id} is already reserved.`);
+      return 0;
+    }
+    ex.state = "active";
+  } else {
+    const run = runTests(rootDir, ex);
+    const steps = ex.tests.runner === "cargo" ? stepStates(ex.steps, testsOf(rootDir, ex), run.results) : [];
+    const open = steps.filter((s) => s.state !== "done");
+    const n = left(rootDir, ex);
+    if (!run.ok || open.length || n) {
+      console.error(
+        `Not done yet: ${[!run.ok && "the tests fail", open.length && `${open.length} step(s) open`, n && `${n} placeholder(s) left`].filter(Boolean).join(", ")}. \`bun run dojo status ${ex.id}\` says where.`,
+      );
+      return 1;
+    }
+    ex.state = "done";
+  }
+  ex.history.push({ date: today(), by: who(), event, ...(reason && reason !== "true" ? { reason } : {}) });
+  save(rootDir, ex);
+  syncAgents(rootDir);
+  const said = {
+    unlock: `Unlocked ${ex.id}: agents may write ${ex.reserved.join(", ")} now. \`bun run dojo lock ${ex.id}\` reserves it again.`,
+    lock: `Reserved ${ex.id} again for ${ex.owner}.`,
+    done: `${ex.id} is done. Its files are released. Well done, ${ex.owner}.`,
+  }[event];
+  console.log(`${said}\nCommit ${EXERCISES_DIR}/${ex.id}.json so the team and their agents see it.`);
+  return 0;
+}
+
+
+/** Brings the other agents' files in line with the skills and the exercises (agents.ts). */
+function syncAgents(rootDir: string, check = false): string[] {
+  const changed = sync(rootDir, PLUGIN_DIR, load(rootDir, true), check);
+  if (changed.length && !check) console.log(dim(`Updated for other agents: ${changed.join(", ")}`));
+  return changed;
+}
+
+function syncCommand(rootDir: string, a: Args): number {
+  const check = flag(a, "check") !== undefined;
+  const changed = syncAgents(rootDir, check);
+  if (!changed.length) {
+    console.log("Every agent's dojo files are up to date.");
+    return 0;
+  }
+  if (check) {
+    console.error(`Out of date: ${changed.join(", ")}. Run \`bun run dojo sync\` and commit.`);
+    return 1;
+  }
+  console.log("Commit them, so every agent on the team gets the same tutor and the same guard.");
+  return 0;
+}
+
+/** `dojo init`: makes this repo a dojo repo (init.ts), then writes every agent's files. */
+function initCommand(rootDir: string, a: Args): number {
+  const here = relative(rootDir, PLUGIN_DIR).split("\\").join("/");
+  const given = flag(a, "dir");
+  const dir = given && given !== "true" ? given.replace(/\/+$/, "") : here && !here.startsWith("..") ? here : DEFAULT_DIR;
+  if (!existsSync(join(rootDir, dir, "scripts/dojo.ts"))) {
+    console.error(`dojo isn't at ${dir}. Add it there first: git submodule add ../dojo.git ${dir}`);
+    return 1;
+  }
+  const changed = init(rootDir, dir);
+  mkdirSync(join(rootDir, EXERCISES_DIR), { recursive: true });
+  syncAgents(rootDir);
+  console.log(changed.length ? `Set up for dojo at ${dir}: ${changed.join(", ")}.` : "Already set up.");
+  console.log(
+    [
+      "",
+      "Next:",
+      "  - Add a line to AGENTS.md, so every agent knows the rule:",
+      "    **Some code is a person's to write.** `bun run dojo` lists the exercises. Guide, debug, review and write tests; never write reserved code. A hook refuses it, and only the person unlocks it.",
+      "  - Commit what changed. Each person installs the Claude Code plugin once: claude plugin install dojo@kontent --scope project",
+    ].join("\n"),
+  );
+  return 0;
+}
+
+async function modelCommand(a: Args): Promise<number> {
+  const spec = a.positional[0];
+  if (spec) {
+    saveModel(spec);
+    console.log(`dojo will ask ${showSpec(parseSpec(spec))}. Saved for you only, in ~/.config/dojo/config.json.`);
+    return 0;
+  }
+  const local = await ollamaModels(process.env);
+  const { spec: chosen, why } = await chooseModel({
+    env: process.env,
+    saved: savedModel(),
+    ollamaModels: async () => local,
+  });
+  const has = (k: string) => (process.env[k] ? green("set") : dim("not set"));
+  console.log(`${bold("Asking:")} ${showSpec(chosen)} ${dim(`(${why})`)}\n`);
+  console.log(`  ollama:<model>     ${local.length ? green(local.join(", ")) : dim("not running")}  free, and your code stays on your machine`);
+  console.log(`  anthropic[:model]  ${dim("`ant auth login`, or ANTHROPIC_API_KEY")} ${has("ANTHROPIC_API_KEY")}  default claude-opus-5-5`);
+  console.log(`  openai:<model>     OPENAI_API_KEY ${has("OPENAI_API_KEY")}  OPENAI_BASE_URL for any OpenAI-compatible server`);
+  console.log(`  gemini:<model>     GEMINI_API_KEY ${has("GEMINI_API_KEY")}`);
+  console.log(dim("\nChoose with `bun run dojo model ollama:qwen3:8b`, per command with --model, or DOJO_MODEL."));
+  return 0;
+}
+
+/** The status table as plain text, for a model to read. */
+function statusText(ex: Exercise, steps: StepStatus[], run: Run): string {
+  const out = steps.map((s) => `${s.n} · ${s.test}: ${plainState(s, ex.tests.file)}`);
+  if (run.errors) out.push("", "It doesn't compile:", run.errors);
+  for (const s of steps.filter((x) => x.state === "failing").slice(0, 3)) {
+    const why = cargoFailure(run.output, s.test);
+    if (why) out.push("", `Why ${s.n} · ${s.test} fails:`, why.split("\n").slice(0, 15).join("\n"));
+  }
+  if (ex.tests.runner !== "cargo") out.push(run.ok ? "The tests pass." : run.output.trim().split("\n").slice(-30).join("\n"));
+  return out.join("\n");
+}
+
+const plainState = (s: StepStatus, testFile: string) =>
+  ({
+    done: "passes",
+    failing: "fails",
+    ready: `passes, but its #[ignore] (${testFile}:${s.test_fn?.ignoreLine}) is still there`,
+    todo: "to do (still ignored)",
+    missing: "not in the test file",
+    unknown: "didn't run",
+  })[s.state];
+
+const gitDir = (rootDir: string) =>
+  Bun.spawnSync({ cmd: ["git", "rev-parse", "--absolute-git-dir"], cwd: rootDir, stdout: "pipe" }).stdout.toString().trim() ||
+  join(rootDir, ".git");
+
+/** `dojo ask|hint|debug|review`: the tutor's rules and the exercise, sent to the chosen model. */
+async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<number> {
+  const exercises = load(rootDir);
+  const pos = [...a.positional];
+  const ex = pick(exercises, pos[0] && exercises.some((e) => e.id === pos[0]) ? pos.shift() : undefined);
+  const wanted = pos[0] && ex.steps.some((s) => String(s.n) === pos[0] || s.test === pos[0]) ? pos.shift() : undefined;
+  const question = pos.join(" ");
+
+  const tests = testsOf(rootDir, ex);
+  const run = runTests(rootDir, ex);
+  const states = tests.length ? stepStates(ex.steps, tests, run.results) : [];
+  const step = findStep(ex, wanted, states.length ? states : null);
+  const status = states.find((s) => s.test === step?.test);
+  const fn = tests.find((t) => t.name === step?.test);
+  const lesson = read(rootDir, ex.lesson);
+  const code = ex.reserved.map((path) => ({ path, text: read(rootDir, path) ?? "" }));
+
+  let rung: number | undefined;
+  const file = rungsFile(gitDir(rootDir));
+  if (task === "hint" && step) {
+    let rungs = readRungs(file);
+    if (flag(a, "reset") !== undefined) rungs = { ...rungs, [ex.id]: { ...rungs[ex.id], [step.test]: 0 } };
+    const next = nextRung(rungs, ex.id, step.test);
+    rung = next.rung;
+    rungs = next.rungs;
+    if (flag(a, "show-prompt") === undefined) writeRungs(file, rungs);
+  }
+
+  const prompt = buildPrompt(
+    task,
+    {
+      exercise: ex,
+      step: step && { n: step.n, test: step.test, state: status && plainState(status, ex.tests.file) },
+      rung,
+      test: fn ? functionSource(read(rootDir, ex.tests.file) ?? "", fn.line) : undefined,
+      lesson: (lesson && step && lessonSection(lesson, step.test)) || undefined,
+      code,
+      results: states.length || run.errors ? statusText(ex, states, run) : undefined,
+      question,
+    },
+    (name) => readFileSync(join(PLUGIN_DIR, "skills", name, "SKILL.md"), "utf8"),
+  );
+  if (flag(a, "show-prompt") !== undefined) {
+    console.log(`${bold("System")}\n${prompt.system}\n\n${bold("Message")}\n${prompt.user}`);
+    return 0;
+  }
+
+  const { spec, why } = await chooseModel({
+    flag: flag(a, "model"),
+    env: process.env,
+    saved: savedModel(),
+    ollamaModels: () => ollamaModels(process.env),
+  });
+  console.error(
+    dim(
+      `Asking ${showSpec(spec)} (${why})${spec.provider === "ollama" ? "" : `: your code and the lesson go to ${spec.provider}`}…`,
+    ),
+  );
+  const answer = await complete(spec, prompt, { env: process.env });
+  const { text, removed } = redact(answer, declaredNames(code.map((c) => c.text).join("\n")));
+  console.log(`\n${text || dim("(The model gave no answer.)")}`);
+  if (removed) console.error(yellow(`\n${removed} code block(s) on the exercise's own code were taken out of the answer.`));
+  if (task === "hint" && step && rung) {
+    console.error(
+      dim(
+        `\nHint ${rung} of 3 for ${step.n} · ${step.test}.${rung < 3 ? " `bun run dojo hint` again for the next." : " `--reset` starts this step's hints over."}`,
+      ),
+    );
+  }
+  return 0;
+}
+
+async function hookGuard(): Promise<number> {
+  let input: HookInput = {};
+  try {
+    input = JSON.parse((await Bun.stdin.text()) || "{}");
+  } catch {
+    return 0;
+  }
+  const rootDir = input.cwd ? (() => {
+    const r = Bun.spawnSync({ cmd: ["git", "rev-parse", "--show-toplevel"], cwd: input.cwd, stdout: "pipe" });
+    return r.exitCode === 0 ? r.stdout.toString().trim() : root();
+  })() : root();
+  const why = guard(input, load(rootDir, true), rootDir);
+  if (!why) return 0;
+  console.error(why);
+  return 2;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [command = "list", ...rest] = argv;
+  const a = parse(rest);
+  const rootDir = root();
+  switch (command) {
+    case "list":
+      return list(rootDir);
+    case "status":
+      return status(rootDir, a);
+    case "next":
+      return next(rootDir, a);
+    case "play":
+      return play(rootDir, a);
+    case "new":
+      return create(rootDir, a);
+    case "unlock":
+    case "lock":
+    case "done":
+      return transition(rootDir, a, command);
+    case "ask":
+    case "hint":
+    case "debug":
+    case "review":
+      return tutorCommand(rootDir, a, command);
+    case "model":
+      return modelCommand(a);
+    case "sync":
+      return syncCommand(rootDir, a);
+    case "init":
+      return initCommand(rootDir, a);
+    case "brief": {
+      try {
+        const text = brief(load(rootDir, true), (ex) => quickProgress(rootDir, ex), readmeFor(rootDir));
+        if (!text) return 0;
+        // Claude Code, Codex and Gemini CLI read hookSpecificOutput; GitHub Copilot a top-level additionalContext.
+        console.log(
+          !rest.includes("--hook")
+            ? text
+            : flag(a, "format") === "copilot"
+              ? JSON.stringify({ additionalContext: text })
+              : JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }),
+        );
+      } catch (e) {
+        if (!rest.includes("--hook")) throw e;
+      }
+      return 0;
+    }
+    case "guard":
+      try {
+        return await hookGuard();
+      } catch {
+        return 0;
+      }
+    case "help":
+    case "--help":
+    case "-h":
+      console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
+      return 0;
+    default:
+      console.error(`Unknown command "${command}". Commands: list, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init. \`bun run dojo help\` says more.`);
+      return 1;
+  }
+}
+
+if (import.meta.main) {
+  try {
+    process.exit(await main(process.argv.slice(2)));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+}

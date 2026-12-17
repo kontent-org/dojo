@@ -1,0 +1,28 @@
+{
+  "description": "At session start, tells Claude which code is reserved for a person and how to help. Before each edit, write or shell command, refuses writes to reserved files of active exercises, and refuses `dojo unlock` from Claude. Exits 0 on its own errors, so a broken hook never blocks work.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && command -v bun >/dev/null && bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" brief --hook || true",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { ! command -v bun >/dev/null || bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" guard; }",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@kontent/dojo",
+  "version": "0.2.0",
+  "description": "Code reserved for a person to write, with agents as tutors: a Claude Code plugin and a CLI for every agent and model.",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/kontent-org/dojo.git"
+  },
+  "bin": {
+    "dojo": "scripts/dojo.ts"
+  },
+  "scripts": {
+    "dojo": "bun scripts/dojo.ts",
+    "test": "bun test",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "~6.0.3"
+  },
+  "packageManager": "bun@1.3.11"
+}
