@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && command -v bun >/dev/null && bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" brief --hook || true",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && [ -d docs/learning/exercises ] && command -v bun >/dev/null && bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" brief --hook || true",
             "timeout": 15
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { ! command -v bun >/dev/null || bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" guard; }",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { [ ! -d docs/learning/exercises ] || ! command -v bun >/dev/null || bun \"${CLAUDE_PLUGIN_ROOT}/scripts/dojo.ts\" guard; }",
             "timeout": 10
           }
         ]

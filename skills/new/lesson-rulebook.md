@@ -15,7 +15,7 @@ The agent that scaffolds an exercise (`/dojo:new`) writes its lesson in `docs/le
 Then reserve the files. Kontent's first exercise, for example:
 
 ```bash
-bun run dojo new media-validation \
+dojo new media-validation \
   --reserve engine/ingest/src/validate.rs \
   --tests engine/ingest/tests/validate.rs \
   --cwd engine --run "cargo test -p kontent-ingest --test validate" \

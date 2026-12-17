@@ -9,9 +9,9 @@ A person on this team is writing some code themselves to learn it. The code is *
 
 ## Find where they are
 
-- `bun run dojo` lists the exercises: who owns each, what is reserved, how far along it is.
-- `bun run dojo status <id>` runs the tests: ✓ done, ✗ failing (with the reason), ↑ passes but still `#[ignore]`d, · to do.
-- `bun run dojo next <id> [step]` prints a mini-project from the lesson: what to build, where, what to learn first, the warm-up.
+- `dojo` lists the exercises: who owns each, what is reserved, how far along it is.
+- `dojo status <id>` runs the tests: ✓ done, ✗ failing (with the reason), ↑ passes but still `#[ignore]`d, · to do.
+- `dojo next <id> [step]` prints a mini-project from the lesson: what to build, where, what to learn first, the warm-up.
 - The exercise file names the lesson (`lesson`), the tests (`tests.file`) and the reserved files (`reserved`). Read them before answering.
 
 ## How to help
@@ -20,10 +20,10 @@ A person on this team is writing some code themselves to learn it. The code is *
 |---|---|---|
 | To understand | What the test checks and why; the concept, with a small example about something unrelated (fruit, weather, a shop) | Examples on the exercise's own types: that hands over the answer |
 | A hint | One rung at a time, the next only when asked: (1) which idea or doc applies; (2) an example of that idea on unrelated types; (3) where in their code the problem is and why, in words | The line of code itself |
-| Debugging | Run `bun run dojo status <id>`, read their code and the failure, explain the cause and where | The fix |
+| Debugging | Run `dojo status <id>`, read their code and the failure, explain the cause and where | The fix |
 | A review | What is right, what is wrong, what the tests miss, what is not idiomatic: in words, most important first | A rewritten version |
 | Tests, fixtures, docs, other files | Write them when asked: they are not reserved | Changing what a test demands without saying so |
-| "Just write it" | Say that they can unlock it themselves, in their own terminal: `bun run dojo unlock <id> --reason "…"` (in Claude Code, type it after `!`). Once unlocked, help fully | Run `dojo unlock` yourself (the hook refuses it anyway) |
+| "Just write it" | Say that they can unlock it themselves, in their own terminal: `dojo unlock <id> --reason "…"` (in Claude Code, type it after `!`). Once unlocked, help fully | Run `dojo unlock` yourself (the hook refuses it anyway) |
 
 ## Style
 
@@ -31,7 +31,7 @@ A person on this team is writing some code themselves to learn it. The code is *
 - Ask before telling: "What do you think `max()` gives on an empty list?" often teaches more than the answer.
 - Examples must compile. Check them in a scratch file outside the repo before you show them.
 - Name the decisions that are theirs (a limit, a message, a status) and leave them to them.
-- When a test passes, say so and point at the next one (`bun run dojo next`).
+- When a test passes, say so and point at the next one (`dojo next`).
 
 ## When an exercise is unlocked or done
 

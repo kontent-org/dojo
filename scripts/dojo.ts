@@ -6,22 +6,25 @@
  * An exercise reserves files for one person. While it is active, agents guide,
  * debug and write tests, and a hook stops them from writing the reserved code.
  *
- *   bun run dojo                          the exercises, whose they are, how far along
- *   bun run dojo tasks [id] [--mine] [--run] [--json]  what is left to finish, by person
- *   bun run dojo status [id]              run the tests: done, next, and why the next one fails
- *   bun run dojo next [id]                the next mini-project, from the lesson
- *   bun run dojo play [id] [step] [--run] a warm-up file in sandbox/, or compile and run it
- *   bun run dojo new <id> …               reserve code for a person (after scaffolding it)
- *   bun run dojo unlock <id> --reason …   let agents write it (a person runs this, never an agent)
- *   bun run dojo lock <id>                reserve it again
- *   bun run dojo done <id>                every test passes: release the files
+ *   dojo                                 the exercises, whose they are, how far along
+ *   dojo tasks [id] [--mine] [--run]     what is left to finish, by person (--json for scripts)
+ *   dojo status [id]                     run the tests: done, next, and why the next one fails
+ *   dojo next [id]                       the next mini-project, from the lesson
+ *   dojo play [id] [step] [--run]        a warm-up file in sandbox/, or compile and run it
+ *   dojo new <id> ...                    reserve code for a person (after scaffolding it)
+ *   dojo unlock <id> --reason ...        let agents write it (a person runs this, never an agent)
+ *   dojo lock <id>                       reserve it again
+ *   dojo done <id>                       every test passes: release the files
  *
- *   bun run dojo hint [id] [step] [words] a hint from any model, one rung at a time
- *   bun run dojo debug|review|ask [id] [words]   the same tutor, for a failure, a review, a question
- *   bun run dojo model [provider:model]   which model they use: Claude, OpenAI, Gemini, Ollama (local)
- *   bun run dojo sync [--check]           write the dojo skills, commands and guard for other agents
- *   dojo init [--dir tools/dojo]          set up a repo: the submodule, script, hooks, plugin, then sync
- *   dojo version                          this copy's version, and where it runs from
+ *   dojo hint [id] [step] [words]        a hint from any model, one rung at a time
+ *   dojo debug|review|ask [id] [words]   the same tutor, for a failure, a review, a question
+ *   dojo model [provider:model]          which model they use: Claude, OpenAI, Gemini, Ollama (local)
+ *
+ *   dojo setup [--check]                 set up your agents, for every repo: Claude Code, Codex, Gemini CLI,
+ *                                        Copilot, OpenCode, Cursor. The installer runs it again on upgrade
+ *   dojo version                         this copy's version, and where it runs from
+ *   dojo init [--dir tools/dojo]         (optional) pin dojo inside a repo instead: submodule, hooks, script
+ *   dojo sync [--check]                  in a repo set up by init: rewrite its agent copies
  *
  * This is the CLI of the dojo plugin: its skills run it, and its hooks call
  * `brief --hook` at session start and `guard` before each tool call
@@ -34,6 +37,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sync } from "./agents";
 import { DEFAULT_DIR, init, submoduleUrl } from "./init";
+import { claudeSetup, dojoDirFor, dojoHome, markSetup, setupFiles } from "./setup";
 import { chooseModel, complete, ollamaModels, parseSpec, saveModel, savedModel, showSpec } from "./models";
 import {
   type Task,
@@ -371,7 +375,7 @@ export function guard(raw: HookInput, exercises: Exercise[], root: string): stri
   const command = str(ti.command) || str(ti.cmd);
 
   if (command && runsUnlock(command)) {
-    return "Only a person unlocks an exercise: it is their choice to stop writing it themselves. Ask them to run `bun run dojo unlock <id> --reason \"…\"` in their own terminal (in Claude Code, typed after `!`).";
+    return "Only a person unlocks an exercise: it is their choice to stop writing it themselves. Ask them to run `dojo unlock <id> --reason \"…\"` in their own terminal (in Claude Code, typed after `!`).";
   }
 
   const active = exercises.filter((e) => e.state === "active");
@@ -396,7 +400,7 @@ export function guard(raw: HookInput, exercises: Exercise[], root: string): stri
 }
 
 export const refusal = (ex: Exercise, file: string) =>
-  `\`${file}\` is reserved: ${ex.owner} is writing it themselves to learn it (exercise "${ex.id}", ${EXERCISES_DIR}/${ex.id}.json). Don't write this code, not even a line. Guide instead: explain the idea, give an example about something unrelated, point at what is wrong in their code and say why in words, or write tests. If they want you to write it, they unlock it themselves: \`bun run dojo unlock ${ex.id} --reason "…"\`.`;
+  `\`${file}\` is reserved: ${ex.owner} is writing it themselves to learn it (exercise "${ex.id}", ${EXERCISES_DIR}/${ex.id}.json). Don't write this code, not even a line. Guide instead: explain the idea, give an example about something unrelated, point at what is wrong in their code and say why in words, or write tests. If they want you to write it, they unlock it themselves: \`dojo unlock ${ex.id} --reason "…"\`.`;
 
 // ---------------------------------------------------------------- the brief for agents
 
@@ -431,12 +435,12 @@ export function brief(
     "Whoever asks, the owner or a teammate:",
     "- **Explain.** What a test checks and why, the concept behind it, with small examples about unrelated things (fruit, weather, a shop). Never examples on the exercise's own types: that hands over the answer.",
     "- **Hint one rung at a time**, and go to the next only when asked: 1. which idea or doc applies; 2. an example of that idea on something unrelated; 3. where in their code the problem is, and why, in words. Never the code itself.",
-    "- **Debug.** Run `bun run dojo status <id>`, read their code and the failure, and explain the cause. Don't write the fix.",
+    "- **Debug.** Run `dojo status <id>`, read their code and the failure, and explain the cause. Don't write the fix.",
     "- **Review.** Comment on what they wrote: correctness, idiom, edge cases the tests miss. Suggest in words.",
     "- **Tests and scaffolding are yours** when asked: tests, fixtures, docs, and code outside the reserved files.",
-    '- **"Just write it"?** Tell them to unlock it themselves: `! bun run dojo unlock <id> --reason "…"`. Never run unlock yourself. Once unlocked, help fully.',
-    "- `bun run dojo next <id>` prints the next mini-project from the lesson; `bun run dojo play <id>` makes a warm-up file in `sandbox/`.",
-    "- The person can also ask for this help directly: `/dojo:hint` and the like in Claude Code and Gemini CLI, the `dojo-hint` skill and the like in other agents, or `bun run dojo hint` from a terminal with any model. Mention them when they'd help.",
+    '- **"Just write it"?** Tell them to unlock it themselves: `! dojo unlock <id> --reason "…"`. Never run unlock yourself. Once unlocked, help fully.',
+    "- `dojo next <id>` prints the next mini-project from the lesson; `dojo play <id>` makes a warm-up file in `sandbox/`.",
+    "- The person can also ask for this help directly: `/dojo:hint` and the like in Claude Code and Gemini CLI, the `dojo-hint` skill and the like in other agents, or `dojo hint` from a terminal with any model. Mention them when they'd help.",
   );
   return out.join("\n");
 }
@@ -578,7 +582,7 @@ function pick(exercises: Exercise[], id: string | undefined): Exercise {
   throw new Error(
     live.length
       ? `Which exercise? ${live.map((e) => e.id).join(", ")}`
-      : `No exercises in progress. \`bun run dojo new\` starts one (${readmeFor(root())}).`,
+      : `No exercises in progress. \`dojo new\` starts one (${readmeFor(root())}).`,
   );
 }
 
@@ -631,7 +635,7 @@ function list(rootDir: string): number {
     const p = quickProgress(rootDir, ex);
     if (p && ex.state !== "done") console.log(`  ${p}`);
   }
-  console.log(dim("\n`bun run dojo status <id>` runs the tests; `bun run dojo next <id>` shows what to do next."));
+  console.log(dim("\n`dojo status <id>` runs the tests; `dojo next <id>` shows what to do next."));
   return 0;
 }
 
@@ -654,7 +658,7 @@ function status(rootDir: string, a: Args): number {
   }
   const done = steps.filter((s) => s.state === "done").length;
   const next = steps.find((s) => s.state !== "done");
-  console.log(`\n${bold(`${done} of ${steps.length} done.`)}${next ? ` Next: ${next.n} · ${next.test} (\`bun run dojo next\`)` : ""}`);
+  console.log(`\n${bold(`${done} of ${steps.length} done.`)}${next ? ` Next: ${next.n} · ${next.test} (\`dojo next\`)` : ""}`);
 
   if (run.errors) {
     console.log(`\n${red("It doesn't compile yet:")}\n${indent(run.errors)}`);
@@ -664,7 +668,7 @@ function status(rootDir: string, a: Args): number {
     const why = cargoFailure(run.output, s.test);
     if (why) console.log(`\n${red(`Why ${s.n} · ${s.test} fails:`)}\n${indent(why.split("\n").slice(0, 15).join("\n"))}`);
   }
-  if (!next && !left(rootDir, ex) && ex.state !== "done") console.log(green(`\nAll done. \`bun run dojo done ${ex.id}\` releases the files.`));
+  if (!next && !left(rootDir, ex) && ex.state !== "done") console.log(green(`\nAll done. \`dojo done ${ex.id}\` releases the files.`));
   return 0;
 }
 
@@ -686,7 +690,7 @@ export function tasksText(all: Tasks[]): string {
         const why = t.checked && s.state !== "todo" ? describe(s, t.testFile) : i === 0 ? bold("next") : "";
         out.push(`    ${mark} ${String(s.n).padStart(2)}  ${s.test.padEnd(width)}  ${[why, where].filter(Boolean).join("  ")}`.trimEnd());
       });
-      if (t.testsPass !== undefined && !t.testsPass) out.push(`    ${MARK.failing} The tests fail: \`bun run dojo status ${t.id}\` says why`);
+      if (t.testsPass !== undefined && !t.testsPass) out.push(`    ${MARK.failing} The tests fail: \`dojo status ${t.id}\` says why`);
       if (!t.checked && !t.total) out.push(dim(`    The tests didn't run: \`--run\` runs them`));
       if (t.placeholders.length) {
         const byFile = new Map<string, string[]>();
@@ -700,8 +704,8 @@ export function tasksText(all: Tasks[]): string {
         out.push(
           green(
             t.checked
-              ? `    All finished: \`bun run dojo done ${t.id}\` releases the files.`
-              : `    Nothing left to write: \`bun run dojo status ${t.id}\` checks the tests pass.`,
+              ? `    All finished: \`dojo done ${t.id}\` releases the files.`
+              : `    Nothing left to write: \`dojo status ${t.id}\` checks the tests pass.`,
           ),
         );
       }
@@ -770,7 +774,7 @@ function next(rootDir: string, a: Args): number {
   const lesson = read(rootDir, ex.lesson);
   const section = lesson && lessonSection(lesson, step.test);
   console.log(`\n${section ?? dim("The lesson has no section for this test. Read the test: it is the specification.")}`);
-  if (ex.tests.runner === "cargo") console.log(dim(`\nWarm up: bun run dojo play ${ex.id} ${step.n}`));
+  if (ex.tests.runner === "cargo") console.log(dim(`\nWarm up: dojo play ${ex.id} ${step.n}`));
   return 0;
 }
 
@@ -795,6 +799,9 @@ function play(rootDir: string, a: Args): number {
     const lesson = read(rootDir, ex.lesson);
     const task = (lesson && warmUp(lessonSection(lesson, step.test) ?? "")) ?? "Try the idea this test needs on something unrelated.";
     mkdirSync(dir, { recursive: true });
+    // Warm-ups are each person's own: the sandbox ignores itself, so no repo needs a .gitignore line for it.
+    const ignore = join(rootDir, "sandbox/.gitignore");
+    if (!existsSync(ignore)) writeFileSync(ignore, "# dojo play's warm-ups: each person's own\n*\n");
     writeFileSync(
       file,
       `// Warm-up for ${step.n} · ${step.test} (${ex.lesson ?? ex.id})
@@ -804,18 +811,18 @@ ${task
   .map((l) => `// ${l}`.trimEnd())
   .join("\n")}
 //
-// Run it: bun run dojo play ${ex.id} ${step.n} --run
+// Run it: dojo play ${ex.id} ${step.n} --run
 // Or paste it into https://play.rust-lang.org
 
 fn main() {
 }
 `,
     );
-    console.log(`Wrote ${rel}. Write the warm-up there, then: bun run dojo play ${ex.id} ${step.n} --run`);
+    console.log(`Wrote ${rel}. Write the warm-up there, then: dojo play ${ex.id} ${step.n} --run`);
     return 0;
   }
   if (flag(a, "run") === undefined) {
-    console.log(`${rel} is there. Run it: bun run dojo play ${ex.id} ${step.n} --run`);
+    console.log(`${rel} is there. Run it: dojo play ${ex.id} ${step.n} --run`);
     return 0;
   }
   const out = join(dir, "build", `${String(step.n).padStart(2, "0")}-${step.test}`);
@@ -831,7 +838,7 @@ function create(rootDir: string, a: Args): number {
   const run = flag(a, "run");
   const reserved = a.flags.get("reserve") ?? [];
   if (!id || !/^[a-z0-9][a-z0-9-]*$/.test(id) || !tests || !run || !reserved.length) {
-    console.error(`Usage: bun run dojo new <id> --reserve <file> [--reserve <file>…] --tests <file> --run "<command>"
+    console.error(`Usage: dojo new <id> --reserve <file> [--reserve <file>…] --tests <file> --run "<command>"
                      [--cwd <dir>] [--lesson <file>] [--title "<title>"] [--owner <name>] [--runner cargo|command]
 
   <id>        lowercase and dashes, like media-validation
@@ -880,7 +887,7 @@ function transition(rootDir: string, a: Args, event: "unlock" | "lock" | "done")
   const reason = flag(a, "reason");
   if (event === "unlock") {
     if (!reason || reason === "true") {
-      console.error(`Say why, for the record: bun run dojo unlock ${ex.id} --reason "the demo is tomorrow"`);
+      console.error(`Say why, for the record: dojo unlock ${ex.id} --reason "the demo is tomorrow"`);
       return 1;
     }
     if (ex.state !== "active") {
@@ -901,7 +908,7 @@ function transition(rootDir: string, a: Args, event: "unlock" | "lock" | "done")
     const n = left(rootDir, ex);
     if (!run.ok || open.length || n) {
       console.error(
-        `Not done yet: ${[!run.ok && "the tests fail", open.length && `${open.length} step(s) open`, n && `${n} placeholder(s) left`].filter(Boolean).join(", ")}. \`bun run dojo status ${ex.id}\` says where.`,
+        `Not done yet: ${[!run.ok && "the tests fail", open.length && `${open.length} step(s) open`, n && `${n} placeholder(s) left`].filter(Boolean).join(", ")}. \`dojo status ${ex.id}\` says where.`,
       );
       return 1;
     }
@@ -911,7 +918,7 @@ function transition(rootDir: string, a: Args, event: "unlock" | "lock" | "done")
   save(rootDir, ex);
   syncAgents(rootDir);
   const said = {
-    unlock: `Unlocked ${ex.id}: agents may write ${ex.reserved.join(", ")} now. \`bun run dojo lock ${ex.id}\` reserves it again.`,
+    unlock: `Unlocked ${ex.id}: agents may write ${ex.reserved.join(", ")} now. \`dojo lock ${ex.id}\` reserves it again.`,
     lock: `Reserved ${ex.id} again for ${ex.owner}.`,
     done: `${ex.id} is done. Its files are released. Well done, ${ex.owner}.`,
   }[event];
@@ -935,7 +942,7 @@ function syncCommand(rootDir: string, a: Args): number {
     return 0;
   }
   if (check) {
-    console.error(`Out of date: ${changed.join(", ")}. Run \`bun run dojo sync\` and commit.`);
+    console.error(`Out of date: ${changed.join(", ")}. Run \`dojo sync\` and commit.`);
     return 1;
   }
   console.log("Commit them, so every agent on the team gets the same tutor and the same guard.");
@@ -961,6 +968,34 @@ function addSubmodule(rootDir: string, dir: string): boolean {
 }
 
 /** `dojo init`: makes this repo a dojo repo (init.ts), then writes every agent's files. */
+function setupCommand(a: Args): number {
+  const check = a.flags.has("check");
+  const home = process.env.HOME ?? "";
+  const dojoDir = dojoDirFor(PLUGIN_DIR);
+  if (dojoDir === PLUGIN_DIR && !check) console.log(dim(`No release in ${dojoHome()}: setting up from this copy, ${PLUGIN_DIR}.`));
+  const { changed, skipped } = setupFiles(home, PLUGIN_DIR, dojoDir, check);
+  const claude = a.flags.has("no-claude") ? { lines: [], current: true } : claudeSetup(dojoDir, VERSION, check);
+  for (const path of skipped) console.log(yellow(`Left ~/${path} alone: it isn't plain JSON. Add dojo's hooks to it by hand (README, "Set up your agents").`));
+  if (check) {
+    console.log(changed.length ? `Out of date: ${changed.map((p) => `~/${p}`).join(", ")}.` : "Every agent's dojo files are up to date.");
+    for (const l of claude.lines) console.log(l);
+    return changed.length || !claude.current ? 1 : 0;
+  }
+  console.log(changed.length ? `Set up dojo ${VERSION} for your agents: ${changed.length} file(s) under ~ (${[...new Set(changed.map((p) => p.split("/").slice(0, 2).join("/")))].map((p) => `~/${p}`).join(", ")}).` : `Your agents' dojo files were already up to date (${VERSION}).`);
+  for (const l of claude.lines) console.log(l);
+  markSetup(VERSION, dojoDir);
+  console.log(
+    dim(
+      [
+        "",
+        "In a repo with exercises (docs/learning/exercises), every agent now gets the tutor's rules and the guard; other repos are untouched.",
+        "Codex asks you to trust its new hooks once (/hooks). Restart any agent that is running.",
+      ].join("\n"),
+    ),
+  );
+  return 0;
+}
+
 function initCommand(rootDir: string, a: Args): number {
   const here = relative(rootDir, PLUGIN_DIR).split("\\").join("/");
   const given = flag(a, "dir");
@@ -975,7 +1010,7 @@ function initCommand(rootDir: string, a: Args): number {
       "",
       "Next:",
       "  - Add a line to AGENTS.md, so every agent knows the rule:",
-      "    **Some code is a person's to write.** `bun run dojo` lists the exercises. Guide, debug, review and write tests; never write reserved code. A hook refuses it, and only the person unlocks it.",
+      "    **Some code is a person's to write.** `dojo` lists the exercises. Guide, debug, review and write tests; never write reserved code. A hook refuses it, and only the person unlocks it.",
       "  - Commit what changed. Each person installs the Claude Code plugin once: claude plugin install dojo@kontent --scope project",
     ].join("\n"),
   );
@@ -1001,7 +1036,7 @@ async function modelCommand(a: Args): Promise<number> {
   console.log(`  anthropic[:model]  ${dim("`ant auth login`, or ANTHROPIC_API_KEY")} ${has("ANTHROPIC_API_KEY")}  default claude-opus-5-5`);
   console.log(`  openai:<model>     OPENAI_API_KEY ${has("OPENAI_API_KEY")}  OPENAI_BASE_URL for any OpenAI-compatible server`);
   console.log(`  gemini:<model>     GEMINI_API_KEY ${has("GEMINI_API_KEY")}`);
-  console.log(dim("\nChoose with `bun run dojo model ollama:qwen3:8b`, per command with --model, or DOJO_MODEL."));
+  console.log(dim("\nChoose with `dojo model ollama:qwen3:8b`, per command with --model, or DOJO_MODEL."));
   return 0;
 }
 
@@ -1096,7 +1131,7 @@ async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<numbe
   if (task === "hint" && step && rung) {
     console.error(
       dim(
-        `\nHint ${rung} of 3 for ${step.n} · ${step.test}.${rung < 3 ? " `bun run dojo hint` again for the next." : " `--reset` starts this step's hints over."}`,
+        `\nHint ${rung} of 3 for ${step.n} · ${step.test}.${rung < 3 ? " `dojo hint` again for the next." : " `--reset` starts this step's hints over."}`,
       ),
     );
   }
@@ -1150,6 +1185,8 @@ async function main(argv: string[]): Promise<number> {
       return modelCommand(a);
     case "sync":
       return syncCommand(rootDir, a);
+    case "setup":
+      return setupCommand(a);
     case "init":
       return initCommand(rootDir, a);
     case "version":
@@ -1186,7 +1223,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
       return 0;
     default:
-      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, sync, init, version. \`bun run dojo help\` says more.`);
+      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, setup, version, init, sync. \`dojo help\` says more.`);
       return 1;
   }
 }

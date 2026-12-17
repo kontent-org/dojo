@@ -116,4 +116,11 @@ case ":${PATH}:" in
   *":${BIN_DIR}:"*) ;;
   *) say "${BIN_DIR} isn't on your PATH. Add it: echo 'export PATH=\"${BIN_DIR}:\$PATH\"' >> ~/.zshrc (or ~/.bashrc)" ;;
 esac
-say "set up a repo with \`dojo init\` in it; \`dojo help\` lists the rest."
+if [ -f "${DOJO_HOME}/setup.json" ]; then
+  say "updating your agents (dojo setup)..."
+  DOJO_HOME="${DOJO_HOME}" bun "${DOJO_HOME}/current/scripts/dojo.ts" setup ||
+    say "dojo setup failed: run \`dojo setup\` again."
+else
+  say "next: \`dojo setup\` sets up your agents (Claude Code, Codex, Gemini CLI, Copilot, OpenCode, Cursor) for every repo."
+fi
+say "\`dojo help\` lists the rest."

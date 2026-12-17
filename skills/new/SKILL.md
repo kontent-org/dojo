@@ -34,11 +34,11 @@ Write `docs/learning/<id>.md` by [the rulebook](lesson-rulebook.md). Every test 
 ## 4. Reserve the files
 
 ```bash
-bun run dojo new <id> --reserve <file> [--reserve <file>…] --tests <tests file> \
+dojo new <id> --reserve <file> [--reserve <file>…] --tests <tests file> \
   --run "<test command>" [--cwd <dir>] --lesson docs/learning/<id>.md --owner <who>
 ```
 
-From then on the hook refuses your edits to the reserved files. Run `bun run dojo status <id>` to check it reads the steps: one test done (or none), the rest to do.
+From then on the hook refuses your edits to the reserved files. Run `dojo status <id>` to check it reads the steps: one test done (or none), the rest to do.
 
 ## 5. Hand over
 

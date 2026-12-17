@@ -8,8 +8,9 @@ Some code is worth more written by a person than by an agent: the core of a new 
 dojo makes this a team habit instead of a favour each person asks of their own agent:
 
 - An **exercise** reserves files for one person. It is a small JSON file in `docs/learning/exercises/`, committed, so everyone and every agent sees it.
-- While it is active, every agent in the repo (Claude Code, Codex, Gemini CLI, Copilot, OpenCode, Cursor) **guides instead of writing**: it explains, hints, debugs, reviews and writes tests. A guard refuses its edits to the reserved files, whoever's agent it is (Cursor has only the rules: see "In other agents").
-- The **tests are the specification**. `bun run dojo status` runs them and says what is done, what is next, and why the next one fails.
+- While it is active, every agent of everyone who set dojo up (Claude Code, Codex, Gemini CLI, Copilot, OpenCode, Cursor) **guides instead of writing**: it explains, hints, debugs, reviews and writes tests. A guard refuses its edits to the reserved files (Cursor has only the rules: see "Your agents").
+- **A repo holds nothing of dojo but its exercises.** Each person installs dojo once and sets up their own agents; the hooks act only in a repo with `docs/learning/exercises`.
+- The **tests are the specification**. `dojo status` runs them and says what is done, what is next, and why the next one fails.
 - The person can **unlock** an exercise when they need the agent to write it, and the reason goes on record.
 
 ## Install
@@ -27,41 +28,56 @@ or, with the GitHub CLI alone:
 gh release download -R kontent-org/dojo -p install.sh -O - | sh
 ```
 
-It installs the latest [release](https://github.com/kontent-org/dojo/releases) into `~/.dojo` and a `dojo` command into `~/.local/bin`, after checking the download against the release's `SHA256SUMS`. `DOJO_VERSION=v0.3.0` installs a given release; running it again updates. `dojo version` says which one you run. To uninstall: `rm -rf ~/.dojo ~/.local/bin/dojo`.
+It installs the latest [release](https://github.com/kontent-org/dojo/releases) into `~/.dojo` and a `dojo` command into `~/.local/bin`, after checking the download against the release's `SHA256SUMS`. `DOJO_VERSION=v0.5.0` installs a given release; running it again updates, and updates your agents too once you've run `dojo setup` (next). `dojo version` says which one you run. To uninstall: `claude plugin uninstall dojo@kontent --scope user`, then `rm -rf ~/.dojo ~/.local/bin/dojo` and the `dojo-*` files `setup` listed.
 
-In a repo that pins its own dojo (`tools/dojo`), the `dojo` command runs that one, so everyone on the repo runs the same version (`DOJO_GLOBAL=1` runs yours instead).
+In a repo that pins its own dojo (`tools/dojo`, see "Pin dojo inside a repo"), the `dojo` command runs that one (`DOJO_GLOBAL=1` runs yours instead).
 
-To download a release by hand, take `dojo-<version>.tar.gz` from [Releases](https://github.com/kontent-org/dojo/releases) (or `gh release download v0.3.0 -R kontent-org/dojo`), and run `install.sh` beside it with `DOJO_TARBALL=dojo-<version>.tar.gz sh install.sh`.
+To download a release by hand, take `dojo-<version>.tar.gz` from [Releases](https://github.com/kontent-org/dojo/releases) (or `gh release download v0.5.0 -R kontent-org/dojo`), and run `install.sh` beside it with `DOJO_TARBALL=dojo-<version>.tar.gz sh install.sh`.
 
-## Add dojo to a repo
+## Set up your agents
 
-In the repo:
+Once, after installing:
+
+```bash
+dojo setup
+```
+
+It sets up every agent you use, for every repo, from the installed release. Nothing is written into any repo:
+
+| Agent | What `setup` adds, under your home folder |
+|---|---|
+| Claude Code | the dojo plugin: the release in `~/.dojo/current` becomes the `kontent` marketplace, and `dojo@kontent` is installed at user scope (`claude plugin`) |
+| Codex | skills in `~/.agents/skills`, hooks in `~/.codex/hooks.json` |
+| Gemini CLI | commands in `~/.gemini/commands/dojo`, skills in `~/.agents/skills`, hooks in `~/.gemini/settings.json` |
+| GitHub Copilot CLI | skills in `~/.copilot/skills`, hooks in `~/.copilot/hooks/dojo.json` |
+| OpenCode | commands in `~/.config/opencode/commands/dojo`, skills in `~/.agents/skills`, a guard plugin in `~/.config/opencode/plugins/dojo.js` |
+| Cursor | commands in `~/.cursor/commands` |
+
+It merges into hook files you already have, replacing only dojo's own hooks, and leaves a file that isn't plain JSON alone (it says which). Running it again changes nothing; `dojo setup --check` says what is out of date. The installer runs it again on every upgrade, so your agents follow the release you have. Restart running agents afterwards, and in Codex trust the new hooks once (`/hooks`).
+
+The hooks first check for `docs/learning/exercises` in the repo you're in: anywhere else they do nothing, at the cost of a folder check.
+
+## Use it in a repo
+
+Nothing to add. Start an exercise with `/dojo:new` (or `dojo new`): its JSON in `docs/learning/exercises/` is all the repo holds, and everyone who has run `dojo setup` gets the rules and the guard there. Warm-ups from `dojo play` go in `sandbox/`, which ignores itself.
+
+Worth one line in the repo's `AGENTS.md`, for agents of people who haven't set dojo up:
+
+> **Some code is a person's to write.** `docs/learning/exercises` lists files reserved for someone writing them to learn them. Never write those files: guide, debug, review and write tests instead.
+
+The guard works only for people who ran `dojo setup`: anyone else's agent has just that line. To enforce it for everyone who clones the repo, pin dojo inside it instead.
+
+### Pin dojo inside a repo (optional)
 
 ```bash
 dojo init
 ```
 
-It adds dojo as a git submodule at `tools/dojo`, pinned to the release you run (`../dojo.git` for a kontent-org repo, so it follows the repo's own SSH or HTTPS). Then it writes:
-- `package.json`'s `dojo` script;
-- `.claude/settings.json` (dojo's folder as the `kontent` marketplace, `dojo@kontent` on);
-- `.codex/hooks.json`, `.gemini/settings.json` and `.github/hooks/dojo.json`;
-- `sandbox/` in `.gitignore`.
-
-It merges into files that exist, replacing only its own hooks, so running it again changes nothing. Then it runs `dojo sync` for every agent's skills and commands. Add the line it prints to `AGENTS.md`, and commit.
-
-Why a submodule and not a package: dojo is private, and a private git dependency fails every `bun install` that can't reach it, such as Expo's cloud builds and CI. Clones skip submodules unless asked, so nothing else needs access. To fetch it on install, add a `postinstall` that runs `git submodule update --init tools/dojo` when it's missing (kontent's `scripts/dojo-setup.sh` does this). Without it the hooks let everything through, so the guard only works where dojo is checked out.
-
-To upgrade a repo: `git -C tools/dojo fetch --tags && git -C tools/dojo checkout v<new>`, then `bun run dojo sync` and commit both.
+It adds dojo as a git submodule at `tools/dojo`, pinned to the release you run, and writes the repo's own hooks and settings (`package.json`'s `dojo` script, `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`, `.github/hooks/dojo.json`), then `dojo sync` writes every agent's skills into the repo. Everyone in the repo then runs the same version, and the `dojo` command runs that copy there. Don't mix it with `dojo setup` for Claude Code: both name the `kontent` marketplace. To upgrade: `git -C tools/dojo checkout v<new>`, `dojo sync`, and commit both.
 
 ## In Claude Code
 
-This repo is a plugin marketplace (`kontent`, in `.claude-plugin/marketplace.json`) with one plugin, dojo, at its root. A repo set up by `init` names its `tools/dojo` as that marketplace and turns `dojo@kontent` on. Claude Code registers the marketplace on its own once you trust the folder, but each person installs the plugin once:
-
-```bash
-claude plugin install dojo@kontent --scope project   # or /plugin install dojo@kontent in a session
-```
-
-Claude Code installs it from `tools/dojo` into its own plugin cache, by version, so moving the submodule doesn't change what a session sees on its own. After the submodule moves to a new release, each person runs `claude plugin update dojo@kontent --scope project` and restarts Claude Code. `claude plugin details dojo@kontent` shows the version and skills a session gets.
+`dojo setup` installs the plugin, at user scope, from the release in `~/.dojo/current`: this repo is a plugin marketplace (`kontent`, in `.claude-plugin/marketplace.json`) with one plugin, dojo, at its root. Claude Code keeps its own copy of the plugin by version; `setup`, which the installer runs on upgrade, updates it. Restart Claude Code to load a new one. `claude plugin details dojo@kontent` shows the version and skills you have.
 
 | Type | To |
 |---|---|
@@ -72,45 +88,44 @@ Claude Code installs it from `tools/dojo` into its own plugin cache, by version,
 | `/dojo:debug` | Find out why it fails or doesn't compile, and where, so you can fix it |
 | `/dojo:review` | Have what you wrote reviewed: correctness, edge cases, idiom, in words |
 | `/dojo:new` | Set up an exercise for someone: scaffold, tests, lesson, reserved files |
-| `! bun run dojo unlock <id> --reason "…"` | Hand the code to Claude. The `!` runs it as you: Claude may not |
+| `! dojo unlock <id> --reason "…"` | Hand the code to Claude. The `!` runs it as you: Claude may not |
 
 You don't need the commands to get help: just ask. The plugin's `tutor` skill and its session-start note tell Claude the same rules whenever a question touches reserved code.
 
-## In other agents
+## Your agents
 
-Every agent gets the same tutor and the same guard. The skills in this repo's `skills/` are the one source: `bun run dojo sync` writes each other agent's copy from them into the repo, and `init`, `new`, `unlock`, `lock` and `done` run it for you. Change the skills here, in a PR to this repo, never the copies.
+Every agent gets the same tutor and the same guard. The skills in this repo's `skills/` are the one source: `setup` writes each other agent's copy from them. Change the skills here, in a PR to this repo, never the copies.
 
-| Agent | Ask for help with | The guard | Reads the rules from |
-|---|---|---|---|
-| Claude Code | `/dojo:hint` | plugin hook | the plugin |
-| Codex | `$dojo-hint`, or just ask | `.codex/hooks.json` (trust the project, then review it in `/hooks`) | `.agents/skills`, `AGENTS.md` |
-| Gemini CLI | `/dojo:hint` | `.gemini/settings.json` hooks | `.gemini/commands`, `.agents/skills`, `AGENTS.md` |
-| GitHub Copilot (CLI, agent) | `/dojo-hint` | `.github/hooks/dojo.json` | `.github/skills`, `AGENTS.md` |
-| OpenCode | `/dojo/hint`, or `@dojo-hint` | deny rules in `opencode.jsonc` | `.opencode/commands`, `.agents/skills`, `AGENTS.md` |
-| Cursor | `/dojo-hint` | none yet | `.cursor/commands`, `AGENTS.md` |
+| Agent | Ask for help with | The guard |
+|---|---|---|
+| Claude Code | `/dojo:hint` | the plugin's hooks |
+| Codex | `$dojo-hint`, or just ask | `~/.codex/hooks.json` (review it once in `/hooks`) |
+| Gemini CLI | `/dojo:hint` | `~/.gemini/settings.json` hooks |
+| GitHub Copilot CLI | `/dojo-hint` | `~/.copilot/hooks/dojo.json` |
+| OpenCode | `/dojo/hint`, or `@dojo-hint` | `~/.config/opencode/plugins/dojo.js` |
+| Cursor | `/dojo-hint` | none yet |
 
 What to know:
 
-- **The guard is a hook in Claude Code, Codex, Gemini CLI and Copilot**, the same `dojo.ts guard` reading each one's tool calls. OpenCode has no blocking hook, so it gets permission rules instead: edits to a reserved file, the usual shell writes to it (`>`, `tee`, `sed -i`, `cp`, `mv`), and `dojo unlock` are denied. They catch less than the hook.
-- **Cursor has no guard**: its hook format couldn't be checked, so it only gets the commands and the rules in `AGENTS.md`. Rely on review there.
+- **The guard is the same `dojo.ts guard` everywhere**, reading each agent's tool calls: a hook in Claude Code, Codex, Gemini CLI and Copilot, and a plugin (`tool.execute.before`) in OpenCode.
+- **Cursor has no guard**, and its commands folder is unconfirmed: Cursor's docs moved. Rely on the rules in `AGENTS.md` and on review there.
 - **Gemini CLI** was replaced by Antigravity CLI in June 2026; the Gemini files work for whoever still runs it.
-- **Codex** loads project hooks only in a trusted project, and asks you to review them in `/hooks` first.
 
 ## Any model, from the terminal
 
-The same help works without an agent: `bun run dojo` asks a model itself, with the tutor's rules and everything the skill would have read (the step's test, the lesson's section, your code with line numbers, the test results).
+The same help works without an agent: `dojo` asks a model itself, with the tutor's rules and everything the skill would have read (the step's test, the lesson's section, your code with line numbers, the test results).
 
 ```bash
-bun run dojo hint                       # the next hint for the step you're on: idea, then example, then where
-bun run dojo hint 3 "what's a match?"   # for step 3, with your question
-bun run dojo hint --reset               # start this step's hints over
-bun run dojo debug                      # why it fails, and where
-bun run dojo review                     # what you wrote, reviewed in words
-bun run dojo ask "what should I learn first?"
-bun run dojo hint --show-prompt         # what would be sent, without sending it
+dojo hint                       # the next hint for the step you're on: idea, then example, then where
+dojo hint 3 "what's a match?"   # for step 3, with your question
+dojo hint --reset               # start this step's hints over
+dojo debug                      # why it fails, and where
+dojo review                     # what you wrote, reviewed in words
+dojo ask "what should I learn first?"
+dojo hint --show-prompt         # what would be sent, without sending it
 ```
 
-Pick the model once with `bun run dojo model` (it shows what you have), per command with `--model`, or with `DOJO_MODEL`:
+Pick the model once with `dojo model` (it shows what you have), per command with `--model`, or with `DOJO_MODEL`:
 
 | Model | Set up | Example |
 |---|---|---|
@@ -127,33 +142,34 @@ Every answer is checked before you see it: a code block that uses the exercise's
 
 | # | Who | What |
 |---|---|---|
-| 1 | The team | Pick the piece a person will write, and who. `bun run dojo tasks` shows what everyone has left |
-| 2 | An agent (`/dojo:new`) | Scaffold it: types, constants, the tests that specify it (ignored until written), placeholders (`todo!()`) where the person's code goes, and a lesson ([its rulebook](#writing-a-lesson)). Then `bun run dojo new …` reserves the files. One PR |
-| 3 | The person | `/dojo:next` (or `bun run dojo next`): the next mini-project. `bun run dojo play`: a warm-up in `sandbox/`. Write the code, delete the test's `#[ignore]`, `/dojo:status` |
+| 1 | The team | Pick the piece a person will write, and who. `dojo tasks` shows what everyone has left |
+| 2 | An agent (`/dojo:new`) | Scaffold it: types, constants, the tests that specify it (ignored until written), placeholders (`todo!()`) where the person's code goes, and a lesson ([its rulebook](#writing-a-lesson)). Then `dojo new …` reserves the files. One PR |
+| 3 | The person | `/dojo:next` (or `dojo next`): the next mini-project. `dojo play`: a warm-up in `sandbox/`. Write the code, delete the test's `#[ignore]`, `/dojo:status` |
 | 4 | Any agent | Help when asked (`/dojo:hint`, `/dojo:debug`, `/dojo:review`, or just ask), by [the rules](#how-agents-help) |
-| 5 | The person | Stuck for good, or a deadline? `bun run dojo unlock <id> --reason "…"`, and `lock` to take it back |
-| 6 | The person | All tests pass: `bun run dojo done`. The files are released, and an agent can wire the code in |
+| 5 | The person | Stuck for good, or a deadline? `dojo unlock <id> --reason "…"`, and `lock` to take it back |
+| 6 | The person | All tests pass: `dojo done`. The files are released, and an agent can wire the code in |
 
 ## Commands
 
 ```bash
-bun run dojo                          # every exercise, whose it is, how far along
-bun run dojo tasks [id] [--mine] [--owner <name>] [--run] [--json]
-                                      # what's left to finish, by person: each mini-project left, the next one, placeholders
-bun run dojo status [id]              # run the tests: ✓ done, ✗ failing, ↑ passes but still ignored, · to do
-bun run dojo next [id] [step]         # the next mini-project, or a given one, from the lesson
-bun run dojo play [id] [step] [--run] # a warm-up file in sandbox/playground/<id>/, or compile and run it
-bun run dojo new <id> --reserve <file> --tests <file> --run "<command>" [--cwd <dir>] [--lesson <file>] [--owner <name>]
-bun run dojo unlock <id> --reason "…" # agents may write it; only a person runs this
-bun run dojo lock <id>                # reserved again
-bun run dojo done <id>                # checks every test passes and no placeholder is left, then releases the files
+dojo                                 # every exercise, whose it is, how far along
+dojo tasks [id] [--mine] [--owner <name>] [--run] [--json]
+                                     # what's left to finish, by person: each mini-project left, the next one, placeholders
+dojo status [id]                     # run the tests: ✓ done, ✗ failing, ↑ passes but still ignored, · to do
+dojo next [id] [step]                # the next mini-project, or a given one, from the lesson
+dojo play [id] [step] [--run]        # a warm-up file in sandbox/playground/<id>/, or compile and run it
+dojo new <id> --reserve <file> --tests <file> --run "<command>" [--cwd <dir>] [--lesson <file>] [--owner <name>]
+dojo unlock <id> --reason "…"        # agents may write it; only a person runs this
+dojo lock <id>                       # reserved again
+dojo done <id>                       # checks every test passes and no placeholder is left, then releases the files
+dojo setup [--check]                 # set up your agents for every repo (see "Set up your agents")
 ```
 
 `tasks` reads the tests and the reserved files without running anything, so a mini-project counts as finished once its test is un-ignored; `--run` runs each exercise's tests to check. Each line links the lesson's section for it, and `--json` gives the same list to scripts and agents.
 
 `id` can be left out when there is only one exercise in progress, or only one of yours. A step is its number in the lesson or its test's name.
 
-`sandbox/` is ignored by git: warm-ups are each person's own.
+`sandbox/` ignores itself (`dojo play` writes its `.gitignore`): warm-ups are each person's own.
 
 ## How agents help
 
@@ -161,14 +177,14 @@ The session-start hook gives every agent these rules while an exercise is active
 
 - **Explains** what a test checks and why, and the concept behind it, with small examples about unrelated things (fruit, weather, a shop). Never examples on the exercise's own types: that hands over the answer.
 - **Hints one rung at a time**, going on only when asked: (1) which idea or doc applies; (2) an example of that idea on something unrelated; (3) where in the person's code the problem is, and why, in words. Never the code itself.
-- **Debugs**: runs `bun run dojo status`, reads the code and the failure, explains the cause. It doesn't write the fix.
+- **Debugs**: runs `dojo status`, reads the code and the failure, explains the cause. It doesn't write the fix.
 - **Reviews** what the person wrote: correctness, idiom, edge cases the tests miss.
 - **Writes tests and scaffolding** when asked: tests, fixtures, docs, code outside the reserved files.
-- **Never unlocks** an exercise. Asked to "just write it", it tells the person to unlock it themselves (in Claude Code, `! bun run dojo unlock <id> --reason "…"`). Once unlocked, it helps fully.
+- **Never unlocks** an exercise. Asked to "just write it", it tells the person to unlock it themselves (in Claude Code, `! dojo unlock <id> --reason "…"`). Once unlocked, it helps fully.
 
 ### What the hook stops, and what it doesn't
 
-The guard (the plugin's `hooks/hooks.json` in Claude Code, and the hooks listed under "In other agents") refuses, for active exercises:
+The guard (the plugin's `hooks/hooks.json` in Claude Code, and the hooks listed under "Your agents") refuses, for active exercises:
 
 - edits, writes and patches to a reserved file;
 - shell commands that name a reserved file and write (`>`, `sed -i`, `cp`, `mv`, `git checkout --`, a script);
@@ -178,7 +194,7 @@ Reading reserved files, running the tests, and writing everything else go throug
 
 ## Writing a lesson
 
-`/dojo:new` sets up an exercise: the scaffold, the tests, the lesson, then `bun run dojo new`. Its lesson follows [the rulebook](skills/new/lesson-rulebook.md); Kontent's `docs/learning/media-validation.md` is the model.
+`/dojo:new` sets up an exercise: the scaffold, the tests, the lesson, then `dojo new`. Its lesson follows [the rulebook](skills/new/lesson-rulebook.md); Kontent's `docs/learning/media-validation.md` is the model.
 
 ## Languages
 
@@ -191,12 +207,13 @@ bun install
 bun run test        # every test: the CLI, the guard, the models, the generator, init, the plugin's shape
 bun run typecheck
 claude plugin validate .
-bun run dojo hint --show-prompt   # from a repo with an exercise, to see what a model is sent
+dojo hint --show-prompt   # from a repo with an exercise, to see what a model is sent
 ```
 
 - `scripts/dojo.ts`: the CLI, the guard and the brief.
-- `scripts/agents.ts`: `sync`, every other agent's skills and commands, and OpenCode's rules.
-- `scripts/init.ts`: `init`, the hooks for each agent.
+- `scripts/setup.ts`: `setup`, a person's agents for every repo.
+- `scripts/agents.ts`: every other agent's skills and commands (in a home folder or a repo), and OpenCode's guard.
+- `scripts/init.ts`: the hooks for each agent, and `init`, which pins dojo inside a repo.
 - `scripts/models.ts`: Claude (through `@anthropic-ai/sdk`, loaded only when Claude is asked, so the hooks run without `bun install`), OpenAI-compatible, Gemini and Ollama.
 - `scripts/tutor.ts`: the prompt, the redaction and the hint rungs.
 - `skills/`, `hooks/`, `.claude-plugin/`: the Claude Code plugin.
@@ -206,6 +223,6 @@ bun run dojo hint --show-prompt   # from a repo with an exercise, to see what a 
 Once the change is merged into `main`:
 
 1. Bump `version` in `package.json` and `.claude-plugin/plugin.json` together (a test checks), by PR.
-2. Tag `main` and push the tag: `git tag -a v0.3.0 -m "v0.3.0" && git push origin v0.3.0`.
-3. The release workflow (`.github/workflows/release.yml`) runs the tests, checks the tag matches the version, and publishes the release: `dojo-<version>.tar.gz` (the repo without its tests, by `git archive`), `SHA256SUMS` and `install.sh`. A tag with a suffix (`v0.3.0-rc.1`) makes a pre-release, which `latest` skips.
-4. Move each repo's `tools/dojo` to the tag.
+2. Tag `main` and push the tag: `git tag -a v0.5.0 -m "v0.5.0" && git push origin v0.5.0`.
+3. The release workflow (`.github/workflows/release.yml`) runs the tests, checks the tag matches the version, and publishes the release: `dojo-<version>.tar.gz` (the repo without its tests, by `git archive`), `SHA256SUMS` and `install.sh`. A tag with a suffix (`v0.5.0-rc.1`) makes a pre-release, which `latest` skips.
+4. Everyone runs the installer again: it installs the release and reruns `dojo setup`. A repo that pins dojo (`init`) moves its `tools/dojo` to the tag.
