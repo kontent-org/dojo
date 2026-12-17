@@ -3,7 +3,9 @@
 #   dojo-<version>.tar.gz   the plugin and CLI (git archive, without tests)
 #   SHA256SUMS              its checksum, which install.sh checks
 #   install.sh              the installer
-# A tag with a suffix (v0.3.0-rc.1) makes a pre-release, which `latest` skips.
+# and publishes @kontent-org/dojo to GitHub Packages, for npm, pnpm, yarn and bun.
+# A tag with a suffix (v0.3.0-rc.1) makes a pre-release, which `latest` skips,
+# and an npm version under the `next` tag, which a plain install skips.
 name: Release
 
 on:
@@ -12,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -45,3 +48,15 @@ jobs:
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --title "dojo $GITHUB_REF_NAME" --generate-notes $pre --verify-tag
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@kontent-org"
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          tag=latest
+          case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
+          npm publish --tag "$tag"

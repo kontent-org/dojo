@@ -15,7 +15,45 @@ dojo makes this a team habit instead of a favour each person asks of their own a
 
 ## Install
 
-dojo runs on [Bun](https://bun.sh). This repo is private, so every download needs your GitHub login: the GitHub CLI's (`gh auth login`), or a token in `GITHUB_TOKEN`.
+dojo runs on [Bun](https://bun.sh). This repo is private, so every download needs your GitHub login. Install it with your package manager, or with the installer; use one, not both.
+
+### With npm, pnpm, yarn or bun
+
+dojo is `@kontent-org/dojo` on GitHub Packages. Once, give your package manager a GitHub token that can read packages:
+
+```bash
+gh auth refresh -s read:packages    # adds the scope to your GitHub CLI login
+```
+
+then tell it where `@kontent-org` packages come from. For **npm, pnpm and bun**, in `~/.npmrc`:
+
+```ini
+@kontent-org:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+and `export GITHUB_TOKEN=$(gh auth token)` in your shell profile (or paste a classic token with `read:packages` in place of `${GITHUB_TOKEN}`). For **yarn 2 and later**, in `~/.yarnrc.yml`:
+
+```yaml
+npmScopes:
+  kontent-org:
+    npmRegistryServer: "https://npm.pkg.github.com"
+    npmAlwaysAuth: true
+    npmAuthToken: "${GITHUB_TOKEN}"
+```
+
+(yarn 1 reads `~/.npmrc`.) Then install it globally:
+
+```bash
+npm install -g @kontent-org/dojo
+pnpm add -g @kontent-org/dojo
+yarn global add @kontent-org/dojo    # yarn 1; yarn 2+: yarn dlx @kontent-org/dojo, or a project dependency
+bun add -g @kontent-org/dojo
+```
+
+The `dojo` command it adds starts with Node and runs dojo with Bun, and says how to install Bun if it is missing. Update with the same command (`npm update -g @kontent-org/dojo`, `pnpm up -g`, `bun add -g @kontent-org/dojo@latest`). After an update, the first `dojo` command runs `dojo setup` again if you had run it, so your agents follow the new version: npm and pnpm don't run a package's install scripts for everyone, so dojo doesn't rely on them.
+
+### With the installer
 
 ```bash
 curl -fsSL -H "Authorization: Bearer $(gh auth token)" -H "Accept: application/vnd.github.raw" \
@@ -28,11 +66,28 @@ or, with the GitHub CLI alone:
 gh release download -R kontent-org/dojo -p install.sh -O - | sh
 ```
 
-It installs the latest [release](https://github.com/kontent-org/dojo/releases) into `~/.dojo` and a `dojo` command into `~/.local/bin`, after checking the download against the release's `SHA256SUMS`. `DOJO_VERSION=v0.5.0` installs a given release; running it again updates, and updates your agents too once you've run `dojo setup` (next). `dojo version` says which one you run. To uninstall: `claude plugin uninstall dojo@kontent --scope user`, then `rm -rf ~/.dojo ~/.local/bin/dojo` and the `dojo-*` files `setup` listed.
+It installs the latest [release](https://github.com/kontent-org/dojo/releases) into `~/.dojo` and a `dojo` command into `~/.local/bin`, after checking the download against the release's `SHA256SUMS`. `DOJO_VERSION=v0.6.0` installs a given release; running it again updates, and updates your agents too once you've run `dojo setup` (next). `dojo version` says which one you run and where from. To uninstall: `claude plugin uninstall dojo@kontent --scope user`, then `rm -rf ~/.dojo ~/.local/bin/dojo` (or your package manager's uninstall) and the `dojo-*` files `setup` listed.
 
-In a repo that pins its own dojo (`tools/dojo`, see "Pin dojo inside a repo"), the `dojo` command runs that one (`DOJO_GLOBAL=1` runs yours instead).
+In a repo that pins its own dojo (`tools/dojo`, see "Pin dojo inside a repo"), the installer's `dojo` command runs that one (`DOJO_GLOBAL=1` runs yours instead).
 
-To download a release by hand, take `dojo-<version>.tar.gz` from [Releases](https://github.com/kontent-org/dojo/releases) (or `gh release download v0.5.0 -R kontent-org/dojo`), and run `install.sh` beside it with `DOJO_TARBALL=dojo-<version>.tar.gz sh install.sh`.
+To download a release by hand, take `dojo-<version>.tar.gz` from [Releases](https://github.com/kontent-org/dojo/releases) (or `gh release download v0.6.0 -R kontent-org/dojo`), and run `install.sh` beside it with `DOJO_TARBALL=dojo-<version>.tar.gz sh install.sh`.
+
+## The TUI
+
+In a repo with exercises, `dojo` on its own opens the TUI (`dojo ui` does too; piped or in a script, `dojo` prints the list):
+
+```
+ dojo  Media Validation · ana            Haiku 5.5 hints · Sonnet 5.5 debug · today $0.00 of $0.50
+╭ Mini-projects ───────────╮╭ Lesson ─────────────────────────────────────────────────╮
+│✓  1 every_issue_warns    ││ 3 · every_issue_has_a_sentence_for_the_creator           │
+│✗  2 what_the_plan_decided││                                                          │
+│·  3 every_issue_has_a_s… ││ Learn first                                              │
+╰──────────────────────────╯╰──────────────────────────────────────────────────────────╯
+ 2 · what_the_plan_decided: fails
+ t test  h hint  d debug  r review  a ask  p warm-up  o output  tab pane  q quit
+```
+
+The mini-projects on the left, the lesson for the one you're on at the right, and the tutor a key away. `t` runs the tests without freezing the screen, `o` shows their output, `p` writes the warm-up. `h`, `d`, `r` and `a` (a question you type) show **what would be sent, to which model, and what it would cost before anything is**: `enter` sends it, `esc` doesn't. A saved answer for the same question on the same code is free (`f` asks again), and past your daily budget nothing paid is sent. `tab` moves between panes; `j`/`k` or the arrows move and scroll.
 
 ## Set up your agents
 
@@ -46,14 +101,14 @@ It sets up every agent you use, for every repo, from the installed release. Noth
 
 | Agent | What `setup` adds, under your home folder |
 |---|---|
-| Claude Code | the dojo plugin: the release in `~/.dojo/current` becomes the `kontent` marketplace, and `dojo@kontent` is installed at user scope (`claude plugin`) |
+| Claude Code | the dojo plugin: the installed dojo (`~/.dojo/current`, or the package's folder) becomes the `kontent` marketplace, and `dojo@kontent` is installed at user scope (`claude plugin`) |
 | Codex | skills in `~/.agents/skills`, hooks in `~/.codex/hooks.json` |
 | Gemini CLI | commands in `~/.gemini/commands/dojo`, skills in `~/.agents/skills`, hooks in `~/.gemini/settings.json` |
 | GitHub Copilot CLI | skills in `~/.copilot/skills`, hooks in `~/.copilot/hooks/dojo.json` |
 | OpenCode | commands in `~/.config/opencode/commands/dojo`, skills in `~/.agents/skills`, a guard plugin in `~/.config/opencode/plugins/dojo.js` |
 | Cursor | commands in `~/.cursor/commands` |
 
-It merges into hook files you already have, replacing only dojo's own hooks, and leaves a file that isn't plain JSON alone (it says which). Running it again changes nothing; `dojo setup --check` says what is out of date. The installer runs it again on every upgrade, so your agents follow the release you have. Restart running agents afterwards, and in Codex trust the new hooks once (`/hooks`).
+It merges into hook files you already have, replacing only dojo's own hooks, and leaves a file that isn't plain JSON alone (it says which). Running it again changes nothing; `dojo setup --check` says what is out of date. The installer, and the `dojo` command of a package-manager install, run it again on every upgrade, so your agents follow the version you have. Restart running agents afterwards, and in Codex trust the new hooks once (`/hooks`).
 
 The hooks first check for `docs/learning/exercises` in the repo you're in: anywhere else they do nothing, at the cost of a folder check.
 
@@ -168,7 +223,9 @@ Every answer is checked before you see it: a code block that uses the exercise's
 ## Commands
 
 ```bash
-dojo                                 # every exercise, whose it is, how far along
+dojo                                 # in a terminal, the TUI (see "The TUI"); piped, the list
+dojo ui                              # the TUI
+dojo list                            # every exercise, whose it is, how far along
 dojo tasks [id] [--mine] [--owner <name>] [--run] [--json]
                                      # what's left to finish, by person: each mini-project left, the next one, placeholders
 dojo status [id]                     # run the tests: ✓ done, ✗ failing, ↑ passes but still ignored, · to do
@@ -239,6 +296,6 @@ dojo hint --show-prompt   # from a repo with an exercise, to see what a model is
 Once the change is merged into `main`:
 
 1. Bump `version` in `package.json` and `.claude-plugin/plugin.json` together (a test checks), by PR.
-2. Tag `main` and push the tag: `git tag -a v0.5.0 -m "v0.5.0" && git push origin v0.5.0`.
-3. The release workflow (`.github/workflows/release.yml`) runs the tests, checks the tag matches the version, and publishes the release: `dojo-<version>.tar.gz` (the repo without its tests, by `git archive`), `SHA256SUMS` and `install.sh`. A tag with a suffix (`v0.5.0-rc.1`) makes a pre-release, which `latest` skips.
-4. Everyone runs the installer again: it installs the release and reruns `dojo setup`. A repo that pins dojo (`init`) moves its `tools/dojo` to the tag.
+2. Tag `main` and push the tag: `git tag -a v0.6.0 -m "v0.6.0" && git push origin v0.6.0`. A merged PR isn't a release until its tag is pushed.
+3. The release workflow (`.github/workflows/release.yml`) runs the tests, checks the tag matches the version, and publishes the release: `dojo-<version>.tar.gz` (the repo without its tests, by `git archive`), `SHA256SUMS` and `install.sh`. Then it publishes `@kontent-org/dojo` to GitHub Packages (the files `package.json` lists, without tests). A tag with a suffix (`v0.6.0-rc.1`) makes a pre-release, which `latest` skips, and an npm version under `next`.
+4. Everyone updates: the installer again, or their package manager. Either reruns `dojo setup`. A repo that pins dojo (`init`) moves its `tools/dojo` to the tag.

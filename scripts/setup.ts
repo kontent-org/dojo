@@ -147,6 +147,6 @@ export function claudeSetup(dojoDir: string, version: string, check = false): { 
 
 /** Remembers that setup ran, so the installer runs it again on upgrade. */
 export function markSetup(version: string, dojoDir: string, home = dojoHome()) {
-  if (!existsSync(home)) return;
+  mkdirSync(home, { recursive: true });
   writeFileSync(join(home, "setup.json"), `${JSON.stringify({ version, dojoDir, at: new Date().toISOString() }, null, 2)}\n`);
 }
