@@ -1,0 +1,44 @@
+# Deploys the docs site (site/, built from README.md) to Cloudflare Pages.
+#
+# It does nothing until the repo variable CLOUDFLARE_PAGES_PROJECT is set, and
+# that variable is set only once Cloudflare Access protects the site: the docs
+# are for the team, and a Pages site is public until Access is in front of it.
+# site/README.md has the steps.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["README.md", "site/**", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: ${{ vars.CLOUDFLARE_PAGES_PROJECT != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+        env:
+          DOCS_SITE: ${{ vars.DOCS_SITE }}
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: site
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main

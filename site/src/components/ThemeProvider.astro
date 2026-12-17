@@ -1,0 +1,17 @@
+{/*
+  dojo's docs open on paper, whatever the system's setting: the posters are
+  paper and ink. Dark (or Auto) is a choice in the theme menu, and it sticks.
+  Inline, before the first paint, like Starlight's own.
+*/}
+<script is:inline>
+	(() => {
+		const key = 'starlight-theme';
+		let theme = typeof localStorage !== 'undefined' && localStorage.getItem(key);
+		if (!theme) {
+			theme = 'light';
+			try { localStorage.setItem(key, theme); } catch {}
+		}
+		if (theme === 'auto') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+		document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+	})();
+</script>
