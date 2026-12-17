@@ -9,11 +9,14 @@ import {
   normalize,
   lessonSection,
   patchPaths,
+  placeholderLines,
   placeholders,
   repoPath,
   rustTests,
   stepStates,
   stepsFrom,
+  tasksOf,
+  tasksText,
   validate,
   warmUp,
 } from "./dojo";
@@ -351,5 +354,83 @@ describe("validate", () => {
     expect(() => validate({ ...exercise(), state: "paused" }, "x.json")).toThrow("state is");
     const { history: _, ...noHistory } = exercise();
     expect(validate(noHistory, "x.json").history).toEqual([]);
+  });
+});
+
+describe("tasks", () => {
+  const tests = rustTests(TESTS);
+  const steps = [
+    { n: 1, test: "adds_up" },
+    { n: 2, test: "costs_nothing_when_empty" },
+    { n: 3, test: "refuses_negative" },
+  ];
+  const SOURCE = "pub fn price() {\n    todo!(\"yours\")\n}\n// todo!() in a comment\nfn b() { todo!() + todo!() }\n";
+  const sources = { "engine/shop/src/price.rs": SOURCE };
+  const shop = exercise({ steps, lesson: "docs/learning/shop.md" });
+
+  test("placeholders by line, once each, never in comments", () => {
+    expect(placeholderLines(SOURCE)).toEqual([2, 5]);
+    expect(placeholders(SOURCE)).toBe(3);
+  });
+
+  test("without running, the ignored tests are left, each with its lesson section", () => {
+    const t = tasksOf(shop, { tests, lesson: LESSON, sources });
+    expect(t.checked).toBe(false);
+    expect(t.total).toBe(3);
+    expect(t.left.map((s) => [s.n, s.state, s.lessonLine])).toEqual([
+      [2, "todo", 18],
+      [3, "todo", undefined],
+    ]);
+    expect(t.placeholders).toEqual(["engine/shop/src/price.rs:2", "engine/shop/src/price.rs:5"]);
+  });
+
+  test("after running, a failing un-ignored test is left too, and one passing while ignored is ready", () => {
+    const results = new Map([
+      ["adds_up", "failed" as const],
+      ["costs_nothing_when_empty", "ok" as const],
+    ]);
+    const t = tasksOf(shop, { tests, lesson: LESSON, sources, results, ok: false });
+    expect(t.checked).toBe(true);
+    expect(t.left.map((s) => s.state)).toEqual(["failing", "ready", "todo"]);
+  });
+
+  test("a command runner has no mini-projects: only whether its tests pass", () => {
+    const cmd = exercise({ tests: { runner: "command", file: "t.test.ts", run: ["bun", "test"] }, steps: [] });
+    const t = tasksOf(cmd, { tests: [], lesson: null, sources: {}, ok: false });
+    expect(t.left).toEqual([]);
+    expect(t.testsPass).toBe(false);
+    expect(tasksText([t])).toContain("The tests fail");
+    expect("testsPass" in tasksOf(cmd, { tests: [], lesson: null, sources: {} })).toBe(false);
+  });
+
+  test("grouped by person, the next one first, with totals", () => {
+    const ana = tasksOf(shop, { tests, lesson: LESSON, sources });
+    const ben = tasksOf(exercise({ id: "cart", title: "The cart", owner: "ben", steps }), {
+      tests,
+      lesson: null,
+      sources: {},
+    });
+    const text = tasksText([ana, ben]);
+    expect(text.indexOf("ana")).toBeLessThan(text.indexOf("ben"));
+    expect(text).toContain("The shop (shop) · 2 of 3 mini-projects left");
+    expect(text).toMatch(/→\s+2\s+costs_nothing_when_empty\s+next\s+docs\/learning\/shop\.md:18/);
+    expect(text).toContain("Placeholders left: engine/shop/src/price.rs:2, 5");
+    expect(text).toContain("4 mini-projects left in 2 exercises, for 2 people.");
+    expect(text).toContain("--run");
+  });
+
+  test("an exercise with nothing left says how to finish it", () => {
+    const all = tasksOf(exercise({ steps: [{ n: 1, test: "adds_up" }] }), { tests, lesson: null, sources: {} });
+    expect(all.left).toEqual([]);
+    expect(tasksText([all])).toContain("Nothing left to write: `bun run dojo status shop`");
+    const ran = tasksOf(exercise({ steps: [{ n: 1, test: "adds_up" }] }), {
+      tests,
+      lesson: null,
+      sources: {},
+      results: new Map([["adds_up", "ok" as const]]),
+      ok: true,
+    });
+    expect(tasksText([ran])).toContain("`bun run dojo done shop` releases the files");
+    expect(tasksText([])).toBe("Nothing left: no exercise is in progress.");
   });
 });
