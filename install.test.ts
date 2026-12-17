@@ -67,4 +67,11 @@ describe("install.sh", () => {
     expect(run.exitCode).toBe(1);
     expect(err).toContain("doesn't match its checksum");
   }, 60_000);
+
+  test("is plain ASCII, with every variable braced, so no shell reads text as part of a name", () => {
+    const script = readFileSync(join(ROOT, "install.sh"), "utf8");
+    expect(/[^\x00-\x7F]/.test(script)).toBe(false);
+    // Only $1, $?, $@, $(…), ${…} and escaped \$ in the launcher it writes.
+    expect(script.match(/(?<!\\)\$[A-Za-z_]/g)).toBeNull();
+  });
 });

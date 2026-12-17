@@ -20,8 +20,8 @@ set -eu
 
 REPO="kontent-org/dojo"
 VERSION="${DOJO_VERSION:-latest}"
-DOJO_HOME="${DOJO_HOME:-$HOME/.dojo}"
-BIN_DIR="${DOJO_BIN_DIR:-$HOME/.local/bin}"
+DOJO_HOME="${DOJO_HOME:-${HOME}/.dojo}"
+BIN_DIR="${DOJO_BIN_DIR:-${HOME}/.local/bin}"
 
 say() { printf 'dojo: %s\n' "$*" >&2; }
 die() {
@@ -33,7 +33,7 @@ command -v bun >/dev/null 2>&1 || die "dojo runs on Bun. Install it first: curl 
 command -v tar >/dev/null 2>&1 || die "needs tar."
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "${tmp}"' EXIT
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -41,64 +41,64 @@ sha256() {
 
 token() {
   if [ -n "${GITHUB_TOKEN:-}" ]; then
-    printf '%s' "$GITHUB_TOKEN"
+    printf '%s' "${GITHUB_TOKEN}"
   elif [ -n "${GH_TOKEN:-}" ]; then
-    printf '%s' "$GH_TOKEN"
+    printf '%s' "${GH_TOKEN}"
   elif command -v gh >/dev/null 2>&1; then gh auth token 2>/dev/null || true; fi
 }
 
 # ---------------------------------------------------------------- get the release
 
 if [ -n "${DOJO_TARBALL:-}" ]; then
-  [ -f "$DOJO_TARBALL" ] || die "no file at $DOJO_TARBALL"
-  cp "$DOJO_TARBALL" "$tmp/"
-  sums="$(dirname "$DOJO_TARBALL")/SHA256SUMS"
-  [ -f "$sums" ] && cp "$sums" "$tmp/"
+  [ -f "${DOJO_TARBALL}" ] || die "no file at ${DOJO_TARBALL}"
+  cp "${DOJO_TARBALL}" "${tmp}/"
+  sums="$(dirname "${DOJO_TARBALL}")/SHA256SUMS"
+  [ -f "${sums}" ] && cp "${sums}" "${tmp}/"
 else
   TOKEN=$(token)
-  [ -n "$TOKEN" ] || die "can't reach $REPO: it's private. Log in with \`gh auth login\`, or set GITHUB_TOKEN to a token that can read it."
-  if [ "$VERSION" = latest ]; then path="releases/latest"; else path="releases/tags/$VERSION"; fi
-  say "finding the ${VERSION} release of $REPO…"
-  curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-    "https://api.github.com/repos/$REPO/$path" >"$tmp/release.json" ||
-    die "no ${VERSION} release found (or no access to $REPO)."
+  [ -n "${TOKEN}" ] || die "can't reach ${REPO}: it's private. Log in with \`gh auth login\`, or set GITHUB_TOKEN to a token that can read it."
+  if [ "${VERSION}" = latest ]; then path="releases/latest"; else path="releases/tags/${VERSION}"; fi
+  say "finding the ${VERSION} release of ${REPO}..."
+  curl -fsSL -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${REPO}/${path}" >"${tmp}/release.json" ||
+    die "no ${VERSION} release found (or no access to ${REPO})."
   # Each asset's name and API address; bun reads the JSON, so no jq is needed.
   bun -e 'const r = JSON.parse(await Bun.file(process.argv[1]).text()); for (const a of r.assets ?? []) if (/^dojo-.*\.tar\.gz$|^SHA256SUMS$/.test(a.name)) console.log(a.name, a.url)' \
-    "$tmp/release.json" >"$tmp/assets"
-  grep -q '\.tar\.gz ' "$tmp/assets" || die "the ${VERSION} release has no dojo-*.tar.gz to install."
+    "${tmp}/release.json" >"${tmp}/assets"
+  grep -q '\.tar\.gz ' "${tmp}/assets" || die "the ${VERSION} release has no dojo-*.tar.gz to install."
   while read -r name url; do
-    curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" "$url" -o "$tmp/$name" ||
-      die "couldn't download $name."
-  done <"$tmp/assets"
+    curl -fsSL -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/octet-stream" "${url}" -o "${tmp}/${name}" ||
+      die "couldn't download ${name}."
+  done <"${tmp}/assets"
 fi
 
-tarball=$(cd "$tmp" && ls dojo-*.tar.gz | head -n 1)
-[ -n "$tarball" ] || die "no dojo-*.tar.gz to install."
+tarball=$(cd "${tmp}" && ls dojo-*.tar.gz | head -n 1)
+[ -n "${tarball}" ] || die "no dojo-*.tar.gz to install."
 
-if [ -f "$tmp/SHA256SUMS" ]; then
-  want=$(grep " $tarball\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)
-  [ -n "$want" ] || die "SHA256SUMS doesn't list $tarball."
-  [ "$(sha256 "$tmp/$tarball")" = "$want" ] || die "$tarball doesn't match its checksum: not installing it."
+if [ -f "${tmp}/SHA256SUMS" ]; then
+  want=$(grep " ${tarball}\$" "${tmp}/SHA256SUMS" | cut -d' ' -f1)
+  [ -n "${want}" ] || die "SHA256SUMS doesn't list ${tarball}."
+  [ "$(sha256 "${tmp}/${tarball}")" = "${want}" ] || die "${tarball} doesn't match its checksum: not installing it."
 else
   [ -n "${DOJO_TARBALL:-}" ] || die "the release has no SHA256SUMS: not installing it."
-  say "no SHA256SUMS beside $DOJO_TARBALL: not checked."
+  say "no SHA256SUMS beside ${DOJO_TARBALL}: not checked."
 fi
 
 # ---------------------------------------------------------------- install it
 
 version=${tarball#dojo-}
 version=${version%.tar.gz}
-dest="$DOJO_HOME/versions/$version"
-rm -rf "$dest"
-mkdir -p "$dest"
-tar -xzf "$tmp/$tarball" -C "$dest" --strip-components 1
-[ -f "$dest/scripts/dojo.ts" ] || die "$tarball isn't a dojo release."
-(cd "$dest" && bun install --frozen-lockfile --production >/dev/null 2>&1) ||
-  say "couldn't install its dependencies: asking Claude from the terminal won't work until \`bun install\` runs in $dest."
-ln -sfn "versions/$version" "$DOJO_HOME/current"
+dest="${DOJO_HOME}/versions/${version}"
+rm -rf "${dest}"
+mkdir -p "${dest}"
+tar -xzf "${tmp}/${tarball}" -C "${dest}" --strip-components 1
+[ -f "${dest}/scripts/dojo.ts" ] || die "${tarball} isn't a dojo release."
+(cd "${dest}" && bun install --frozen-lockfile --production >/dev/null 2>&1) ||
+  say "couldn't install its dependencies: asking Claude from the terminal won't work until \`bun install\` runs in ${dest}."
+ln -sfn "versions/${version}" "${DOJO_HOME}/current"
 
-mkdir -p "$BIN_DIR"
-cat >"$BIN_DIR/dojo" <<EOF
+mkdir -p "${BIN_DIR}"
+cat >"${BIN_DIR}/dojo" <<EOF
 #!/bin/sh
 # The dojo command, written by dojo's install.sh. In a repo that pins its own
 # dojo (tools/dojo), it runs that one, so everyone there runs the same version;
@@ -107,13 +107,13 @@ root=\$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "\${DOJO_GLOBAL:-}" ] && [ -n "\$root" ] && [ -f "\$root/tools/dojo/scripts/dojo.ts" ]; then
   exec bun "\$root/tools/dojo/scripts/dojo.ts" "\$@"
 fi
-exec bun "$DOJO_HOME/current/scripts/dojo.ts" "\$@"
+exec bun "${DOJO_HOME}/current/scripts/dojo.ts" "\$@"
 EOF
-chmod +x "$BIN_DIR/dojo"
+chmod +x "${BIN_DIR}/dojo"
 
-say "installed dojo $version: $BIN_DIR/dojo"
-case ":$PATH:" in
-  *":$BIN_DIR:"*) ;;
-  *) say "$BIN_DIR isn't on your PATH. Add it: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.zshrc (or ~/.bashrc)" ;;
+say "installed dojo ${version}: ${BIN_DIR}/dojo"
+case ":${PATH}:" in
+  *":${BIN_DIR}:"*) ;;
+  *) say "${BIN_DIR} isn't on your PATH. Add it: echo 'export PATH=\"${BIN_DIR}:\$PATH\"' >> ~/.zshrc (or ~/.bashrc)" ;;
 esac
 say "set up a repo with \`dojo init\` in it; \`dojo help\` lists the rest."
