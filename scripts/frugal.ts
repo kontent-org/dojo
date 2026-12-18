@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Budget, type ModelSpec, type Prompt, type Usage, configDir, flat } from "./models";
+import { type Budget, type ModelSpec, PLAN, type Prompt, type Usage, configDir, flat } from "./models";
 
 /** US dollars per million tokens. Estimates, from Anthropic's list prices; other providers vary, so they show tokens only. */
 export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -23,11 +23,18 @@ export const PRICES: Record<string, Price> = {
 
 /** Free (local) is 0; a price we don't know is null: shown as tokens, not dollars. */
 export function priceOf(spec: ModelSpec): Price | null {
-  if (spec.provider === "ollama") return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  if (spec.provider === "ollama" || spec.provider in PLAN) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   return spec.provider === "anthropic" ? (PRICES[spec.model] ?? null) : null;
 }
 
-export const isFree = (spec: ModelSpec) => spec.provider === "ollama";
+/** No dollars per call: a local model, or the plan the person already pays for (`PLAN`). */
+export const isFree = (spec: ModelSpec) => spec.provider === "ollama" || spec.provider in PLAN;
+
+/** What a call costs, in words: dollars, or the plan that pays for it. */
+export const priced = (spec: ModelSpec, d: number | null) => {
+  const plan = PLAN[spec.provider];
+  return plan ? `free: on ${plan.plan}, no API credits` : dollars(d);
+};
 
 export function cost(spec: ModelSpec, u: Usage): number | null {
   const p = priceOf(spec);

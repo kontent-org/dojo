@@ -47,6 +47,7 @@ import {
   type Deps,
   type ModelSpec,
   NO_USAGE,
+  PLAN,
   TASK_BUDGET,
   type Usage,
   chooseModel,
@@ -67,6 +68,7 @@ import {
   cost,
   dollars,
   estimate,
+  priced,
   readLog,
   record,
   spent,
@@ -1168,10 +1170,14 @@ async function modelCommand(a: Args): Promise<number> {
     env: process.env,
     saved: savedModel(),
     ollamaModels: async () => local,
+    has: (c) => !!Bun.which(c),
   });
   const has = (k: string) => (process.env[k] ? green("set") : dim("not set"));
   console.log(`${bold("Asking:")} ${showSpec(chosen)} ${dim(`(${why})`)}\n`);
   console.log(`  ollama:<model>     ${local.length ? green(local.join(", ")) : dim("not running")}  free, and your code stays on your machine`);
+  const cmd = (c: string) => (Bun.which(c) ? green("installed") : dim("not installed"));
+  console.log(`  claude-code[:model] ${cmd("claude")}  your Claude plan through Claude Code, no API credits: ${CLAUDE_FOR.hint} for hints and questions, ${CLAUDE_FOR.debug} for debug and review`);
+  console.log(`  codex:<model>      ${cmd("codex")}  your ChatGPT plan through Codex, no API credits: name a model your plan has`);
   console.log(`  anthropic[:model]  ${dim("`ant auth login`, or ANTHROPIC_API_KEY")} ${has("ANTHROPIC_API_KEY")}  unless you choose: ${CLAUDE_FOR.hint} for hints and questions, ${CLAUDE_FOR.debug} for debug and review`);
   console.log(`  openai:<model>     OPENAI_API_KEY ${has("OPENAI_API_KEY")}  OPENAI_BASE_URL for any OpenAI-compatible server`);
   console.log(`  gemini:<model>     GEMINI_API_KEY ${has("GEMINI_API_KEY")}`);
@@ -1276,6 +1282,7 @@ export async function prepare(
     saved: savedModel(),
     ollamaModels: () => ollamaModels(process.env),
     task,
+    has: (c) => !!Bun.which(c),
   });
   const budget = TASK_BUDGET[task];
   const key = answerKey(spec, prompt, budget);
@@ -1328,7 +1335,7 @@ export function costLine(p: Prepared, s: Sent): string {
   const total = u.input + u.cacheRead + u.cacheWrite;
   const cached = u.cacheRead ? ` (${u.cacheRead.toLocaleString()} from the cache)` : "";
   const budget = savedConfig().budget;
-  return `${showSpec(p.spec)} · ${total.toLocaleString()} tokens in${cached} · ${u.output.toLocaleString()} out · ${dollars(s.dollars)} · today ${spent(s.today)}${budget !== undefined ? ` of ${spent(budget)}` : ""}`;
+  return `${showSpec(p.spec)} · ${total.toLocaleString()} tokens in${cached} · ${u.output.toLocaleString()} out · ${priced(p.spec, s.dollars)} · today ${spent(s.today)}${budget !== undefined ? ` of ${spent(budget)}` : ""}`;
 }
 
 async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<number> {
@@ -1349,13 +1356,13 @@ async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<numbe
     console.log(`${bold("System")} ${dim("(cached)")}\n${p.prompt.system}\n\n${bold("Context")} ${dim("(cached)")}\n${p.prompt.context}\n\n${bold("Message")}\n${p.prompt.user}`);
     return 0;
   }
-  const est = `${showSpec(p.spec)} (${p.why}) · about ${p.estimate.input.toLocaleString()} tokens in, up to ${p.budget.maxTokens.toLocaleString()} out · ${dollars(p.estimate.dollars)} at most`;
+  const est = `${showSpec(p.spec)} (${p.why}) · about ${p.estimate.input.toLocaleString()} tokens in, up to ${p.budget.maxTokens.toLocaleString()} out · ${PLAN[p.spec.provider] ? priced(p.spec, null) : `${dollars(p.estimate.dollars)} at most`}`;
   if (flag(a, "estimate") !== undefined) {
     console.log(p.saved ? `A saved answer covers this: free. ${dim(`(Else: ${est}.)`)}` : est);
     return 0;
   }
   if (!p.saved || flag(a, "fresh") !== undefined) {
-    console.error(dim(`Asking ${est}${p.spec.provider === "ollama" ? "" : `. Your code and the lesson go to ${p.spec.provider}`}…`));
+    console.error(dim(`Asking ${est}${p.spec.provider === "ollama" ? "" : `. Your code and the lesson go to ${PLAN[p.spec.provider]?.to ?? p.spec.provider}`}…`));
   }
   const s = await send(rootDir, p, { fresh: flag(a, "fresh") !== undefined });
   console.log(`\n${s.text || dim("(The model gave no answer.)")}`);

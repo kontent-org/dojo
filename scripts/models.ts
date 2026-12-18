@@ -1,18 +1,26 @@
 /**
  * The models `dojo ask`, `hint`, `debug` and `review` can talk to: Claude,
  * OpenAI (or any OpenAI-compatible server), Gemini, and local models through
- * Ollama. One prompt in, one answer out; no tools, no state.
+ * Ollama, with API keys; or, on the plan a person already pays for, Claude
+ * through Claude Code (`claude-code`) and OpenAI's models through Codex
+ * (`codex:<model>`). One prompt in, one answer out; no tools, no state.
  *
  * A model is named `provider:model`, as in `ollama:qwen3:8b`, `anthropic`,
- * `openai:<model>` or `gemini:<model>`. Keys come from the usual environment
- * variables; nothing is stored in the repo.
+ * `claude-code`, `codex:<model>`, `openai:<model>` or `gemini:<model>`. Keys
+ * come from the usual environment variables; nothing is stored in the repo.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-export type Provider = "anthropic" | "openai" | "gemini" | "ollama";
+export type Provider = "anthropic" | "claude-code" | "codex" | "openai" | "gemini" | "ollama";
+
+/** Providers reached through an agent's own command, on the person's plan (subscription), not API credits. */
+export const PLAN: Partial<Record<Provider, { cmd: string; plan: string; to: string }>> = {
+  "claude-code": { cmd: "claude", plan: "your Claude plan", to: "Anthropic, through Claude Code" },
+  codex: { cmd: "codex", plan: "your ChatGPT plan", to: "OpenAI, through Codex" },
+};
 export type ModelSpec = { provider: Provider; model: string };
 /**
  * `system` is the tutor's rules and `context` the step (its test, its lesson):
@@ -49,6 +57,8 @@ export const CLAUDE_FOR: Record<Task, string> = {
   review: "claude-sonnet-5-5",
 };
 
+const TASK_WORD: Record<Task, string> = { hint: "a hint", ask: "a question", debug: "a debug", review: "a review" };
+
 /** The whole message, for models that take one string. */
 export const flat = (p: Prompt) => (p.context ? `${p.context}\n\n${p.user}` : p.user);
 
@@ -58,6 +68,9 @@ export const DEFAULT_MODEL: Partial<Record<Provider, string>> = { anthropic: "cl
 const ALIASES: Record<string, Provider> = {
   anthropic: "anthropic",
   claude: "anthropic",
+  "claude-code": "claude-code",
+  cc: "claude-code",
+  codex: "codex",
   openai: "openai",
   gpt: "openai",
   gemini: "gemini",
@@ -72,16 +85,18 @@ export function parseSpec(spec: string): ModelSpec {
   const name = (at < 0 ? spec : spec.slice(0, at)).trim().toLowerCase();
   const provider = ALIASES[name];
   if (!provider) {
-    throw new Error(`Unknown provider "${name}". Use anthropic, openai, gemini or ollama, as in ollama:qwen3:8b.`);
+    throw new Error(`Unknown provider "${name}". Use claude-code, codex, anthropic, openai, gemini or ollama, as in ollama:qwen3:8b.`);
   }
   const model = at < 0 ? "" : spec.slice(at + 1).trim();
-  if (!model && !DEFAULT_MODEL[provider] && provider !== "ollama") {
+  // Claude Code picks the Claude for the task when none is named (CLAUDE_FOR).
+  if (!model && !DEFAULT_MODEL[provider] && provider !== "ollama" && provider !== "claude-code") {
     throw new Error(`Name the ${provider} model, as in ${provider}:<model>.`);
   }
   return { provider, model: model || DEFAULT_MODEL[provider] || "" };
 }
 
-export const showSpec = (s: ModelSpec) => `${s.provider}:${s.model || "(first installed)"}`;
+export const showSpec = (s: ModelSpec) =>
+  `${s.provider}:${s.model || (s.provider === "claude-code" ? "(Claude for the task)" : "(first installed)")}`;
 
 // ---------------------------------------------------------------- which model
 
@@ -114,7 +129,8 @@ export const saveModel = (spec: string, file = configFile()) => saveConfig({ mod
 /**
  * The model to use: `--model`, then `DOJO_MODEL`, then the one saved with
  * `dojo model <spec>`, then a local Ollama model if one is running (free, and
- * the code never leaves the machine), then Claude.
+ * the code never leaves the machine), then Claude: on the person's Claude plan
+ * through Claude Code when it is installed, else through the API.
  */
 export async function chooseModel(opts: {
   flag?: string;
@@ -123,13 +139,19 @@ export async function chooseModel(opts: {
   ollamaModels: () => Promise<string[]>;
   /** With a task, the default Claude is the one for that task (CLAUDE_FOR). */
   task?: Task;
+  /** Whether a command is installed (`claude`, for Claude Code). */
+  has?: (cmd: string) => boolean;
 }): Promise<{ spec: ModelSpec; why: string }> {
-  if (opts.flag) return { spec: parseSpec(opts.flag), why: "--model" };
-  if (opts.env.DOJO_MODEL) return { spec: parseSpec(opts.env.DOJO_MODEL), why: "DOJO_MODEL" };
-  if (opts.saved) return { spec: parseSpec(opts.saved), why: "saved with `dojo model`" };
+  const forTask = (s: ModelSpec): ModelSpec => (s.provider === "claude-code" && !s.model ? { ...s, model: CLAUDE_FOR[opts.task ?? "ask"] } : s);
+  if (opts.flag) return { spec: forTask(parseSpec(opts.flag)), why: "--model" };
+  if (opts.env.DOJO_MODEL) return { spec: forTask(parseSpec(opts.env.DOJO_MODEL)), why: "DOJO_MODEL" };
+  if (opts.saved) return { spec: forTask(parseSpec(opts.saved)), why: "saved with `dojo model`" };
   const local = await opts.ollamaModels();
   if (local.length) return { spec: { provider: "ollama", model: local[0] }, why: "Ollama is running: free" };
-  if (opts.task) return { spec: { provider: "anthropic", model: CLAUDE_FOR[opts.task] }, why: `dojo's Claude for a ${opts.task}` };
+  if (opts.has?.("claude")) {
+    return { spec: forTask({ provider: "claude-code", model: "" }), why: `Claude Code is installed: ${PLAN["claude-code"]!.plan}${opts.task ? `, dojo's Claude for ${TASK_WORD[opts.task]}` : ""}` };
+  }
+  if (opts.task) return { spec: { provider: "anthropic", model: CLAUDE_FOR[opts.task] }, why: `dojo's Claude for ${TASK_WORD[opts.task]}` };
   return { spec: { provider: "anthropic", model: DEFAULT_MODEL.anthropic! }, why: "the default" };
 }
 
@@ -150,9 +172,12 @@ export async function ollamaModels(env: Env, fetcher: typeof fetch = fetch): Pro
 
 // ---------------------------------------------------------------- asking
 
+export type Ran = { code: number | null; stdout: string; stderr: string };
 export type Deps = {
   env: Env;
   fetch?: typeof fetch;
+  /** Runs an agent's command (Claude Code, Codex); tests pass a fake. */
+  run?: (cmd: string[], opts: { input: string; cwd: string; env: Env }) => Promise<Ran>;
   /** Makes the Claude client; tests pass a fake. */
   anthropic?: () => Pick<Anthropic, "beta">;
 };
@@ -183,6 +208,10 @@ export async function complete(spec: ModelSpec, prompt: Prompt, deps: Deps, budg
   switch (spec.provider) {
     case "anthropic":
       return askClaude(spec.model, prompt, budget, deps.anthropic);
+
+    case "claude-code":
+    case "codex":
+      return askAgent(spec, prompt, budget, deps);
 
     case "openai": {
       const key = env.OPENAI_API_KEY;
@@ -317,11 +346,71 @@ async function askClaude(model: string, prompt: Prompt, budget: Budget, make?: (
       },
     };
   } catch (e) {
-    if (e instanceof Sdk.AuthenticationError) {
-      throw new Error("Claude needs credentials: `ant auth login` (or set ANTHROPIC_API_KEY).");
+    if (e instanceof Sdk.AuthenticationError || (e instanceof Error && /Could not resolve authentication method/.test(e.message))) {
+      throw new Error(
+        "Claude's API needs credentials (`ant auth login`, or ANTHROPIC_API_KEY). To use your Claude plan instead: `dojo model claude-code`.",
+      );
     }
     if (e instanceof Sdk.RateLimitError) throw new Error("Claude is rate limited. Try again in a minute.");
     if (e instanceof Sdk.APIError) throw new Error(`Claude: ${e.status ?? ""} ${e.message}`);
     throw e;
+  }
+}
+
+async function runCommand(cmd: string[], opts: { input: string; cwd: string; env: Env }): Promise<Ran> {
+  const p = Bun.spawn({ cmd, cwd: opts.cwd, env: opts.env, stdin: new TextEncoder().encode(opts.input), stdout: "pipe", stderr: "pipe", timeout: 10 * 60_000 });
+  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { code, stdout, stderr };
+}
+
+/**
+ * One question to an agent's own command, on the plan the person is logged in
+ * with: no tools, no settings, no project, in an empty folder, so it can only
+ * answer. API keys are left out of its environment, so the plan pays, not
+ * API credits.
+ */
+async function askAgent(spec: ModelSpec, prompt: Prompt, budget: Budget, deps: Deps): Promise<Answer> {
+  const plan = PLAN[spec.provider]!;
+  const run = deps.run ?? runCommand;
+  const env: Env = { ...deps.env };
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"]) delete env[k];
+  const dir = mkdtempSync(join(tmpdir(), "dojo-ask-"));
+  const n = (v: unknown) => (typeof v === "number" ? v : 0);
+  try {
+    if (spec.provider === "claude-code") {
+      // prettier-ignore
+      const cmd = [plan.cmd, "-p", "--model", spec.model, "--effort", budget.effort, "--tools", "", "--system-prompt", prompt.system,
+        "--output-format", "json", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"];
+      const r = await run(cmd, { input: flat(prompt), cwd: dir, env });
+      let out: { result?: string; is_error?: boolean; usage?: Record<string, number> };
+      try {
+        out = JSON.parse(r.stdout);
+      } catch {
+        throw new Error(`Claude Code didn't answer${r.stderr.trim() ? `: ${r.stderr.trim().split("\n").at(-1)}` : ""}. Is it logged in? Run \`claude\` once and /login.`);
+      }
+      if (out.is_error) throw new Error(`Claude Code: ${out.result ?? "it failed"}`);
+      const u = out.usage ?? {};
+      return {
+        text: withoutThinking(out.result ?? ""),
+        usage: { input: n(u.input_tokens), output: n(u.output_tokens), cacheRead: n(u.cache_read_input_tokens), cacheWrite: n(u.cache_creation_input_tokens) },
+      };
+    }
+    // Codex: its answer goes to a file; the effort setting keeps a hint quick.
+    const answer = join(dir, "answer.txt");
+    // prettier-ignore
+    const cmd = [plan.cmd, "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "--color", "never", "-m", spec.model,
+      "-c", `model_reasoning_effort="${budget.effort}"`, "-o", answer, "-"];
+    const r = await run(cmd, { input: `${prompt.system}\n\n${flat(prompt)}`, cwd: dir, env });
+    if (r.code !== 0) {
+      const why = r.stderr.split("\n").filter((l) => /error/i.test(l)).at(-1) ?? r.stderr.trim().split("\n").at(-1) ?? "";
+      throw new Error(`Codex: ${why.replace(/^ERROR:\s*/, "") || "it failed"}${/login|auth/i.test(why) ? " Run `codex login`." : ""}`);
+    }
+    let text = "";
+    try {
+      text = readFileSync(answer, "utf8");
+    } catch {}
+    return { text: withoutThinking(text), usage: NO_USAGE };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
