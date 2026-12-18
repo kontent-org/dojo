@@ -6,7 +6,9 @@
  * An exercise reserves files for one person. While it is active, agents guide,
  * debug and write tests, and a hook stops them from writing the reserved code.
  *
- *   dojo                                 the exercises, whose they are, how far along
+ *   dojo                                 in a terminal, the TUI (dojo ui); piped, the list
+ *   dojo ui                              exercises, mini-projects, the lesson and the tutor on one screen
+ *   dojo list                            the exercises, whose they are, how far along
  *   dojo tasks [id] [--mine] [--run]     what is left to finish, by person (--json for scripts)
  *   dojo status [id]                     run the tests: done, next, and why the next one fails
  *   dojo next [id]                       the next mini-project, from the lesson
@@ -491,12 +493,12 @@ export function validate(ex: unknown, file: string): Exercise {
   return { history: [], ...e } as Exercise;
 }
 
-function root(): string {
+export function root(): string {
   const r = Bun.spawnSync({ cmd: ["git", "rev-parse", "--show-toplevel"], stdout: "pipe", stderr: "pipe" });
   return r.exitCode === 0 ? r.stdout.toString().trim() : process.cwd();
 }
 
-function load(rootDir: string, quiet = false): Exercise[] {
+export function load(rootDir: string, quiet = false): Exercise[] {
   const dir = join(rootDir, EXERCISES_DIR);
   if (!existsSync(dir)) return [];
   const out: Exercise[] = [];
@@ -513,14 +515,14 @@ function load(rootDir: string, quiet = false): Exercise[] {
 const save = (rootDir: string, ex: Exercise) =>
   writeFileSync(join(rootDir, EXERCISES_DIR, `${ex.id}.json`), `${JSON.stringify(ex, null, 2)}\n`);
 
-const read = (rootDir: string, path: string | undefined) =>
+export const read = (rootDir: string, path: string | undefined) =>
   path && existsSync(join(rootDir, path)) ? readFileSync(join(rootDir, path), "utf8") : null;
 
-const who = () =>
+export const who = () =>
   Bun.spawnSync({ cmd: ["git", "config", "user.name"], stdout: "pipe" }).stdout.toString().trim() || "someone";
 const today = todayDate;
 
-function testsOf(rootDir: string, ex: Exercise): TestFn[] {
+export function testsOf(rootDir: string, ex: Exercise): TestFn[] {
   const src = read(rootDir, ex.tests.file);
   return src && ex.tests.runner === "cargo" ? rustTests(src) : [];
 }
@@ -529,7 +531,7 @@ const left = (rootDir: string, ex: Exercise) =>
   ex.reserved.reduce((n, f) => n + placeholders(read(rootDir, f) ?? ""), 0);
 
 /** Progress without running anything: tests un-ignored, placeholders left. */
-function quickProgress(rootDir: string, ex: Exercise): string {
+export function quickProgress(rootDir: string, ex: Exercise): string {
   const tests = testsOf(rootDir, ex);
   const parts: string[] = [];
   if (tests.length) {
@@ -626,26 +628,37 @@ function target(exercises: Exercise[], a: Args): { ex: Exercise; step?: string }
   return { ex: pick(exercises, undefined), step: x };
 }
 
-type Run = { results: Map<string, Result> | null; output: string; ok: boolean; errors: string | null };
+export type Run = { results: Map<string, Result> | null; output: string; ok: boolean; errors: string | null };
 
-function runTests(rootDir: string, ex: Exercise): Run {
+/** The command that runs an exercise's tests, every test included (ignored ones too), and where. */
+function testCommand(rootDir: string, ex: Exercise): { cmd: string[]; cwd: string } {
   let cmd = [...ex.tests.run];
   if (ex.tests.runner === "cargo" && !cmd.includes("--include-ignored")) {
     cmd = cmd.includes("--") ? [...cmd, "--include-ignored"] : [...cmd, "--", "--include-ignored"];
   }
-  console.error(dim(`Running ${cmd.join(" ")}${ex.tests.cwd ? ` in ${ex.tests.cwd}/` : ""}…`));
-  const r = Bun.spawnSync({
-    cmd,
-    cwd: join(rootDir, ex.tests.cwd ?? "."),
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 15 * 60_000,
-  });
-  const output = `${r.stdout.toString()}\n${r.stderr.toString()}`;
-  if (ex.tests.runner !== "cargo") return { results: null, output, ok: r.exitCode === 0, errors: null };
+  return { cmd, cwd: join(rootDir, ex.tests.cwd ?? ".") };
+}
+
+function runFrom(ex: Exercise, exitCode: number | null, output: string): Run {
+  if (ex.tests.runner !== "cargo") return { results: null, output, ok: exitCode === 0, errors: null };
   const errors = compileErrors(output);
   const results = cargoResults(output);
-  return { results: errors || !results.size ? null : results, output, ok: r.exitCode === 0, errors };
+  return { results: errors || !results.size ? null : results, output, ok: exitCode === 0, errors };
+}
+
+export function runTests(rootDir: string, ex: Exercise): Run {
+  const { cmd, cwd } = testCommand(rootDir, ex);
+  console.error(dim(`Running ${cmd.join(" ")}${ex.tests.cwd ? ` in ${ex.tests.cwd}/` : ""}…`));
+  const r = Bun.spawnSync({ cmd, cwd, stdout: "pipe", stderr: "pipe", timeout: 15 * 60_000 });
+  return runFrom(ex, r.exitCode, `${r.stdout.toString()}\n${r.stderr.toString()}`);
+}
+
+/** The same, without blocking: the TUI keeps drawing while the tests run. */
+export async function runTestsAsync(rootDir: string, ex: Exercise): Promise<Run> {
+  const { cmd, cwd } = testCommand(rootDir, ex);
+  const p = Bun.spawn({ cmd, cwd, stdout: "pipe", stderr: "pipe", timeout: 15 * 60_000 });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return runFrom(ex, code, `${out}\n${err}`);
 }
 
 function header(rootDir: string, ex: Exercise) {
@@ -780,7 +793,7 @@ function tasks(rootDir: string, a: Args): number {
   return 0;
 }
 
-function findStep(ex: Exercise, step: string | undefined, states: StepStatus[] | null): Step | undefined {
+export function findStep(ex: Exercise, step: string | undefined, states: StepStatus[] | null): Step | undefined {
   if (step !== undefined) return ex.steps.find((s) => String(s.n) === step || s.test === step);
   return states?.find((s) => s.state !== "done") ?? ex.steps[0];
 }
@@ -811,6 +824,37 @@ function next(rootDir: string, a: Args): number {
   return 0;
 }
 
+/** A step's warm-up file in the sandbox, written from the lesson's warm-up the first time. */
+export function warmUpFile(rootDir: string, ex: Exercise, step: Step): { file: string; rel: string; created: boolean } {
+  const dir = join(rootDir, SANDBOX_DIR, ex.id);
+  const file = join(dir, `${String(step.n).padStart(2, "0")}-${step.test}.rs`);
+  const rel = relative(rootDir, file);
+  if (existsSync(file)) return { file, rel, created: false };
+  const lesson = read(rootDir, ex.lesson);
+  const task = (lesson && warmUp(lessonSection(lesson, step.test) ?? "")) ?? "Try the idea this test needs on something unrelated.";
+  mkdirSync(dir, { recursive: true });
+  // Warm-ups are each person's own: the sandbox ignores itself, so no repo needs a .gitignore line for it.
+  const ignore = join(rootDir, "sandbox/.gitignore");
+  if (!existsSync(ignore)) writeFileSync(ignore, "# dojo play's warm-ups: each person's own\n*\n");
+  writeFileSync(
+    file,
+    `// Warm-up for ${step.n} · ${step.test} (${ex.lesson ?? ex.id})
+//
+${task
+  .split("\n")
+  .map((l) => `// ${l}`.trimEnd())
+  .join("\n")}
+//
+// Run it: dojo play ${ex.id} ${step.n} --run
+// Or paste it into https://play.rust-lang.org
+
+fn main() {
+}
+`,
+  );
+  return { file, rel, created: true };
+}
+
 function play(rootDir: string, a: Args): number {
   const { ex, step: wanted } = target(load(rootDir), a);
   const tests = testsOf(rootDir, ex);
@@ -824,33 +868,9 @@ function play(rootDir: string, a: Args): number {
     console.error("Warm-up files are made for Rust exercises. Use the lesson's warm-up as it is.");
     return 1;
   }
-  const dir = join(rootDir, SANDBOX_DIR, ex.id);
-  const file = join(dir, `${String(step.n).padStart(2, "0")}-${step.test}.rs`);
-  const rel = relative(rootDir, file);
-
-  if (!existsSync(file)) {
-    const lesson = read(rootDir, ex.lesson);
-    const task = (lesson && warmUp(lessonSection(lesson, step.test) ?? "")) ?? "Try the idea this test needs on something unrelated.";
-    mkdirSync(dir, { recursive: true });
-    // Warm-ups are each person's own: the sandbox ignores itself, so no repo needs a .gitignore line for it.
-    const ignore = join(rootDir, "sandbox/.gitignore");
-    if (!existsSync(ignore)) writeFileSync(ignore, "# dojo play's warm-ups: each person's own\n*\n");
-    writeFileSync(
-      file,
-      `// Warm-up for ${step.n} · ${step.test} (${ex.lesson ?? ex.id})
-//
-${task
-  .split("\n")
-  .map((l) => `// ${l}`.trimEnd())
-  .join("\n")}
-//
-// Run it: dojo play ${ex.id} ${step.n} --run
-// Or paste it into https://play.rust-lang.org
-
-fn main() {
-}
-`,
-    );
+  const { file, rel, created } = warmUpFile(rootDir, ex, step);
+  const dir = dirname(file);
+  if (created) {
     console.log(`Wrote ${rel}. Write the warm-up there, then: dojo play ${ex.id} ${step.n} --run`);
     return 0;
   }
@@ -1089,7 +1109,7 @@ async function modelCommand(a: Args): Promise<number> {
 }
 
 /** The status table as plain text, for a model to read. */
-function statusText(ex: Exercise, steps: StepStatus[], run: Run): string {
+export function statusText(ex: Exercise, steps: StepStatus[], run: Run): string {
   const out = steps.map((s) => `${s.n} · ${s.test}: ${plainState(s, ex.tests.file)}`);
   if (run.errors) out.push("", "It doesn't compile:", run.errors);
   for (const s of steps.filter((x) => x.state === "failing").slice(0, 3)) {
@@ -1110,7 +1130,7 @@ const plainState = (s: StepStatus, testFile: string) =>
     unknown: "didn't run",
   })[s.state];
 
-const gitDir = (rootDir: string) =>
+export const gitDir = (rootDir: string) =>
   Bun.spawnSync({ cmd: ["git", "rev-parse", "--absolute-git-dir"], cwd: rootDir, stdout: "pipe" }).stdout.toString().trim() ||
   join(rootDir, ".git");
 
@@ -1311,11 +1331,40 @@ async function hookGuard(): Promise<number> {
   return 2;
 }
 
+/** `dojo ui`: the TUI, loaded only when asked for, so every other command starts as fast as before. */
+async function uiCommand(rootDir: string): Promise<number> {
+  let tui: typeof import("./tui");
+  try {
+    tui = await import("./tui");
+  } catch {
+    console.error("The TUI needs dojo's dependencies: run `bun install` in dojo's folder. `dojo list` works without them.");
+    return 1;
+  }
+  return tui.runUi({
+    load: () => load(rootDir, true),
+    tests: (ex) => testsOf(rootDir, ex),
+    lesson: (ex) => read(rootDir, ex.lesson),
+    section: lessonSection,
+    stepStates,
+    runTests: (ex) => runTestsAsync(rootDir, ex),
+    prepare: (opts) => prepare(rootDir, opts),
+    send: (p, fresh) => send(rootDir, p, { fresh }),
+    costLine,
+    warmUp: (ex, step) => warmUpFile(rootDir, ex, step),
+    local: () => ollamaModels(process.env),
+    who: who(),
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
-  const [command = "list", ...rest] = argv;
+  // A bare `dojo` in a terminal opens the TUI; piped or in a script, it lists.
+  const interactive = Boolean(process.stdout.isTTY && process.stdin.isTTY) && !process.env.CI;
+  const [command = interactive ? "ui" : "list", ...rest] = argv;
   const a = parse(rest);
   const rootDir = root();
   switch (command) {
+    case "ui":
+      return uiCommand(rootDir);
     case "list":
       return list(rootDir);
     case "status":
@@ -1381,7 +1430,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
       return 0;
     default:
-      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, usage, setup, version, init, sync. \`dojo help\` says more.`);
+      console.error(`Unknown command "${command}". Commands: ui, list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, usage, setup, version, init, sync. \`dojo help\` says more.`);
       return 1;
   }
 }
