@@ -245,6 +245,35 @@ describe("the TUI", () => {
     app.unmount();
   });
 
+  test("the tutor opens under the lesson, which stays; esc closes it", async () => {
+    const { app, frame } = setup();
+    await tick();
+    app.stdin.write("h");
+    await tick(60);
+    // Both panes at once: the lesson above, the tutor below.
+    expect(frame()).toContain("Lesson");
+    expect(frame()).toContain("Round down.");
+    expect(frame()).toContain("Before it's sent");
+    expect(frame().indexOf("Lesson")).toBeLessThan(frame().indexOf("Before it's sent"));
+    app.stdin.write(ENTER);
+    await tick(60);
+    expect(frame()).toContain("Think about what nothing costs.");
+    expect(frame()).toContain("Round down.");
+    app.stdin.write(ESC);
+    await tick();
+    expect(frame()).not.toContain("Think about what nothing costs.");
+    expect(frame()).toContain("Round down.");
+    app.unmount();
+  });
+
+  test("without h, d, r or a there is no tutor pane", async () => {
+    const { app, frame } = setup();
+    await tick();
+    expect(frame()).not.toContain("Before it's sent");
+    expect(frame()).not.toContain("Ask the tutor");
+    app.unmount();
+  });
+
   test("a saved answer is free to show, and f asks again", async () => {
     const saved = { text: "Old.", model: "anthropic:claude-haiku-5-5", at: "2026-12-18T00:00:00Z", dollars: 0.0003 };
     const { app, frame, calls } = setup({ prepare: async () => prepared({ saved }) });
