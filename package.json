@@ -1,6 +1,6 @@
 {
   "name": "@kontent-org/dojo",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Code reserved for a person to write, with agents as tutors: a Claude Code plugin and a CLI for every agent and model.",
   "license": "UNLICENSED",
   "type": "module",

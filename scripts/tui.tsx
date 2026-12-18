@@ -154,13 +154,11 @@ function modelSummary(localModels: string[]): string {
 
 // ---------------------------------------------------------------- the app
 
-type Pane = "exercises" | "steps" | "right";
-type Right =
-  | { kind: "lesson" }
-  | { kind: "output" }
-  | { kind: "question"; text: string }
-  | { kind: "confirm"; p: Prepared }
-  | { kind: "answer"; p: Prepared; s: Sent };
+type Pane = "exercises" | "steps" | "right" | "tutor";
+/** What the upper right pane shows. */
+type Top = "lesson" | "output";
+/** The tutor's pane, under the lesson: only while a hint, a debug, a review or a question is open. */
+type Tutor = { kind: "question"; text: string } | { kind: "confirm"; p: Prepared } | { kind: "answer"; p: Prepared; s: Sent };
 
 const TASK_KEYS: Record<string, Task> = { h: "hint", d: "debug", r: "review" };
 
@@ -174,8 +172,10 @@ export function App({ deps }: { deps: UiDeps }) {
   });
   const [stepIndex, setStepIndex] = useState<number | null>(null);
   const [pane, setPane] = useState<Pane>("steps");
-  const [right, setRight] = useState<Right>({ kind: "lesson" });
+  const [top, setTop] = useState<Top>("lesson");
+  const [tutor, setTutor] = useState<Tutor | null>(null);
   const [scroll, setScroll] = useState(0);
+  const [tutorScroll, setTutorScroll] = useState(0);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   // What the last run's output covers, per exercise: one mini-project, or every test.
   const [ranWhat, setRanWhat] = useState<Record<string, string>>({});
@@ -207,13 +207,18 @@ export function App({ deps }: { deps: UiDeps }) {
   const stepWidth = Math.min(40, Math.max(26, Math.floor(columns * 0.3)));
   const rightWidth = Math.max(20, columns - exWidth - stepWidth);
   const height = Math.max(6, rows - 4);
+  // With the tutor open, the lesson keeps the upper part of the right column and the tutor takes the rest.
+  const topHeight = tutor ? Math.max(6, Math.floor(height * 0.45)) : height;
+  const tutorHeight = height - topHeight;
   // Inside the borders, under each pane's title.
   const inner = height - 3;
+  const topInner = topHeight - 3;
+  const tutorInner = Math.max(1, tutorHeight - 3);
 
   const body: Styled[] = useMemo(() => {
     const w = rightWidth - 4;
     if (!ex) return [];
-    switch (right.kind) {
+    switch (top) {
       case "lesson": {
         const section = lesson && step ? deps.section(lesson, step.test) : null;
         if (section) return styled(section, w);
@@ -225,6 +230,14 @@ export function App({ deps }: { deps: UiDeps }) {
         const text = run.errors ?? run.output.trim();
         return wrap(text.split("\n").slice(-400).join("\n"), w).map((t) => ({ text: t }));
       }
+    }
+  }, [deps, ex, top, lesson, step, run, rightWidth]);
+
+  const tutorBody: Styled[] = useMemo(() => {
+    const w = rightWidth - 4;
+    if (!ex || !tutor) return [];
+    const right = tutor;
+    switch (right.kind) {
       case "question":
         return [
           ...wrap(`Ask about ${step ? `${step.n} · ${step.test}` : ex.title}. The tutor explains; it doesn't write the code.`, w).map((t) => ({ text: t, dim: true })),
@@ -240,6 +253,11 @@ export function App({ deps }: { deps: UiDeps }) {
         const add = (text: string, s: Omit<Styled, "text"> = {}) => lines.push(...wrap(text, w).map((t) => ({ text: t, ...s })));
         add(`${p.task[0].toUpperCase()}${p.task.slice(1)}${p.rung ? `, rung ${p.rung} of 3,` : ""} on ${p.step ? `${p.step.n} · ${p.step.test}` : p.ex.title}`, { bold: true });
         add("");
+        // Past the budget, that comes first: the pane may be too short to show everything.
+        if (!gate.ok && !p.saved) {
+          add(gate.why ?? "", { color: "red" });
+          add("");
+        }
         if (p.saved) {
           add(`A saved answer covers this (${p.saved.at.slice(0, 10)}): free.`, { color: "green" });
           add("");
@@ -253,12 +271,8 @@ export function App({ deps }: { deps: UiDeps }) {
         const budget = savedConfig().budget;
         add(`Today   ${spent(today)}${budget !== undefined ? ` of ${spent(budget)}` : ""}`, { dim: true });
         if (p.spec.provider !== "ollama") add(`Your code and the lesson go to ${p.spec.provider}.`, { dim: true });
-        if (!gate.ok && !p.saved) {
-          add("");
-          add(gate.why ?? "", { color: "red" });
-        }
         add("");
-        add(p.saved ? "enter shows it · f asks again · esc back" : gate.ok ? "enter asks · esc back" : "esc back", { dim: true });
+        add(p.saved ? "enter shows it · f asks again · esc closes" : gate.ok ? "enter asks · esc closes" : "esc closes", { dim: true });
         return lines;
       }
       case "answer": {
@@ -271,13 +285,24 @@ export function App({ deps }: { deps: UiDeps }) {
         return lines;
       }
     }
-  }, [deps, ex, right, lesson, step, run, rightWidth, today]);
+  }, [deps, ex, tutor, step, rightWidth, today]);
 
-  const maxScroll = Math.max(0, body.length - inner);
-  useEffect(() => setScroll(0), [right, step?.test, ex?.id]);
+  const maxScroll = Math.max(0, body.length - topInner);
+  const maxTutorScroll = Math.max(0, tutorBody.length - tutorInner);
+  useEffect(() => setScroll(0), [top, step?.test, ex?.id]);
+  useEffect(() => setTutorScroll(0), [tutor?.kind, tutor && "p" in tutor ? tutor.p : null]);
 
-  const show = (next: Right) => {
-    setRight(next);
+  /** Opens the tutor's pane under the lesson, or changes what it shows. */
+  const open = (next: Tutor) => {
+    setTutor(next);
+    setPane("tutor");
+  };
+  const close = () => {
+    setTutor(null);
+    setPane((p) => (p === "tutor" ? "steps" : p));
+  };
+  const showTop = (next: Top) => {
+    setTop(next);
     setPane("right");
   };
 
@@ -334,7 +359,7 @@ export function App({ deps }: { deps: UiDeps }) {
       const r = run ?? (await runNow(ex, on));
       setBusy("Getting it ready…");
       const p = await deps.prepare({ task, id: ex.id, step: on ? String(on.n) : undefined, question, run: r });
-      show({ kind: "confirm", p });
+      open({ kind: "confirm", p });
     } catch (e) {
       setNote({ text: (e as Error).message, color: "red" });
     } finally {
@@ -347,7 +372,7 @@ export function App({ deps }: { deps: UiDeps }) {
     try {
       const s = await deps.send(p, fresh);
       setToday(s.today);
-      show({ kind: "answer", p, s });
+      open({ kind: "answer", p, s });
       setNote(null);
     } catch (e) {
       setNote({ text: (e as Error).message, color: "red" });
@@ -359,17 +384,17 @@ export function App({ deps }: { deps: UiDeps }) {
   useInput((input, key) => {
     if (busy) return;
     // Typing a question takes every key.
-    if (right.kind === "question") {
-      if (key.escape) return setRight({ kind: "lesson" });
-      if (key.return) return void (right.text.trim() && ask("ask", right.text.trim()));
-      const edit = (f: (t: string) => string) => setRight((r) => (r.kind === "question" ? { ...r, text: f(r.text) } : r));
+    if (tutor?.kind === "question") {
+      if (key.escape) return close();
+      if (key.return) return void (tutor.text.trim() && ask("ask", tutor.text.trim()));
+      const edit = (f: (t: string) => string) => setTutor((t) => (t?.kind === "question" ? { ...t, text: f(t.text) } : t));
       if (key.backspace || key.delete) return edit((t) => t.slice(0, -1));
       if (input && !key.ctrl && !key.meta) return edit((t) => t + input.replace(/[\r\n]+/g, " "));
       return;
     }
-    if (right.kind === "confirm") {
-      const { p } = right;
-      if (key.escape) return show({ kind: "lesson" });
+    if (tutor?.kind === "confirm") {
+      const { p } = tutor;
+      if (key.escape) return close();
       if (key.return) {
         const gate = allowed(p.spec, p.estimate.dollars, savedConfig().budget, spentToday());
         if (p.saved || gate.ok) return void sendIt(p, false);
@@ -377,10 +402,11 @@ export function App({ deps }: { deps: UiDeps }) {
       }
       if (input === "f" && p.saved) return void sendIt(p, true);
     }
-    if (input === "q" || (key.escape && right.kind === "lesson")) return exit();
-    if (key.escape) return setRight({ kind: "lesson" });
+    if (input === "q") return exit();
+    // esc closes what is open, one thing at a time: the tutor, then the test output, then dojo.
+    if (key.escape) return tutor ? close() : top === "output" ? showTop("lesson") : exit();
     if (key.tab) {
-      const order: Pane[] = showExercises ? ["exercises", "steps", "right"] : ["steps", "right"];
+      const order: Pane[] = [...(showExercises ? (["exercises"] as Pane[]) : []), "steps", "right", ...(tutor ? (["tutor"] as Pane[]) : [])];
       return setPane(order[(order.indexOf(pane) + (key.shift ? order.length - 1 : 1)) % order.length]);
     }
     const down = key.downArrow || input === "j";
@@ -390,24 +416,30 @@ export function App({ deps }: { deps: UiDeps }) {
       if (pane === "exercises") {
         setExIndex((i) => Math.min(exercises.length - 1, Math.max(0, i + d)));
         setStepIndex(null);
-        setRight({ kind: "lesson" });
+        setTop("lesson");
+        setTutor(null);
       } else if (pane === "steps") {
         setStepIndex(Math.min(states.length - 1, Math.max(0, current + d)));
-        if (right.kind !== "output") setRight({ kind: "lesson" });
-      } else setScroll((s) => Math.min(maxScroll, Math.max(0, s + d)));
+        // The tutor's answer was about the mini-project left behind.
+        setTutor(null);
+      } else if (pane === "tutor") setTutorScroll((s) => Math.min(maxTutorScroll, Math.max(0, s + d)));
+      else setScroll((s) => Math.min(maxScroll, Math.max(0, s + d)));
       return;
     }
-    if (key.pageDown || input === " ") return setScroll((s) => Math.min(maxScroll, s + inner - 1));
-    if (key.pageUp) return setScroll((s) => Math.max(0, s - inner + 1));
+    // Page through the tutor's answer when it is open and chosen, else the lesson.
+    const paging = pane === "tutor" && tutor;
+    if (key.pageDown || input === " ")
+      return paging ? setTutorScroll((s) => Math.min(maxTutorScroll, s + tutorInner - 1)) : setScroll((s) => Math.min(maxScroll, s + topInner - 1));
+    if (key.pageUp) return paging ? setTutorScroll((s) => Math.max(0, s - tutorInner + 1)) : setScroll((s) => Math.max(0, s - topInner + 1));
     if (!ex) return;
     // Every key below acts on the highlighted mini-project: pin it, so a run can't move it.
     if ("thdrap".includes(input) && stepIndex === null && states.length) setStepIndex(current);
     const failed = (e: unknown) => setNote({ text: (e as Error).message, color: "red" });
     if (input === "t") return void runNow(ex, step).catch(failed);
     if (input === "T") return void runNow(ex).catch(failed);
-    if (input === "o") return show({ kind: "output" });
-    if (input === "l") return show({ kind: "lesson" });
-    if (input === "a") return show({ kind: "question", text: "" });
+    if (input === "o") return showTop("output");
+    if (input === "l") return showTop("lesson");
+    if (input === "a") return open({ kind: "question", text: "" });
     if (TASK_KEYS[input]) return void ask(TASK_KEYS[input]);
     if (input === "p" && step) {
       if (ex.tests.runner !== "cargo") return setNote({ text: "Warm-up files are made for Rust exercises.", color: "yellow" });
@@ -431,23 +463,23 @@ export function App({ deps }: { deps: UiDeps }) {
       {` ${text} `}
     </Text>
   );
-  const rightTitle =
-    right.kind === "lesson"
-      ? "Lesson"
-      : right.kind === "output"
-        ? `Test output${ranWhat[ex.id] ? ` · ${ranWhat[ex.id]}` : ""}`
-        : right.kind === "question"
-          ? "Ask the tutor"
-          : right.kind === "confirm"
-            ? "Before it's sent"
-            : `${right.p.task[0].toUpperCase()}${right.p.task.slice(1)}${right.p.rung ? ` ${right.p.rung} of 3` : ""} · ${right.s.fromSaved ? "saved" : short(right.p.spec.model)}`;
-  const visible = body.slice(scroll, scroll + inner);
+  const topTitle = top === "lesson" ? "Lesson" : `Test output${ranWhat[ex.id] ? ` · ${ranWhat[ex.id]}` : ""}`;
+  const tutorTitle = !tutor
+    ? ""
+    : tutor.kind === "question"
+      ? "Ask the tutor"
+      : tutor.kind === "confirm"
+        ? "Before it's sent"
+        : `${tutor.p.task[0].toUpperCase()}${tutor.p.task.slice(1)}${tutor.p.rung ? ` ${tutor.p.rung} of 3` : ""} · ${tutor.s.fromSaved ? "saved" : short(tutor.p.spec.model)}`;
+  const visible = body.slice(scroll, scroll + topInner);
+  const tutorVisible = tutorBody.slice(tutorScroll, tutorScroll + tutorInner);
   const keys: [string, string][] =
-    right.kind === "question"
+    tutor?.kind === "question"
       ? [["enter", "ask"], ["esc", "cancel"]]
-      : right.kind === "confirm"
-        ? [["enter", right.p.saved ? "show" : "ask"], ...(right.p.saved ? ([["f", "ask again"]] as [string, string][]) : []), ["esc", "back"]]
+      : tutor?.kind === "confirm"
+        ? [["enter", tutor.p.saved ? "show" : "ask"], ...(tutor.p.saved ? ([["f", "ask again"]] as [string, string][]) : []), ["esc", "close"]]
         : [
+            ...(tutor ? ([["esc", "close tutor"]] as [string, string][]) : []),
             ["t", "test this"],
             ["T", "test all"],
             ["h", "hint"],
@@ -508,14 +540,27 @@ export function App({ deps }: { deps: UiDeps }) {
             );
           })}
         </Box>
-        <Box flexDirection="column" width={rightWidth} borderStyle="round" borderColor={pane === "right" ? "magenta" : "gray"} paddingX={1}>
-          <Box justifyContent="space-between" height={1}>
-            <Text wrap="truncate">{title(rightTitle, pane === "right")}</Text>
-            {maxScroll > 0 && <Text color="gray">{`${Math.round((scroll / maxScroll) * 100)}%`}</Text>}
+        <Box flexDirection="column" width={rightWidth}>
+          <Box flexDirection="column" height={topHeight} borderStyle="round" borderColor={pane === "right" ? "magenta" : "gray"} paddingX={1}>
+            <Box justifyContent="space-between" height={1}>
+              <Text wrap="truncate">{title(topTitle, pane === "right")}</Text>
+              {maxScroll > 0 && <Text color="gray">{`${Math.round((scroll / maxScroll) * 100)}%`}</Text>}
+            </Box>
+            {visible.map((l, i) => (
+              <Line key={i} l={l} />
+            ))}
           </Box>
-          {visible.map((l, i) => (
-            <Line key={i} l={l} />
-          ))}
+          {tutor && (
+            <Box flexDirection="column" height={tutorHeight} borderStyle="round" borderColor={pane === "tutor" ? "magenta" : "gray"} paddingX={1}>
+              <Box justifyContent="space-between" height={1}>
+                <Text wrap="truncate">{title(tutorTitle, pane === "tutor")}</Text>
+                {maxTutorScroll > 0 && <Text color="gray">{`${Math.round((tutorScroll / maxTutorScroll) * 100)}%`}</Text>}
+              </Box>
+              {tutorVisible.map((l, i) => (
+                <Line key={i} l={l} />
+              ))}
+            </Box>
+          )}
         </Box>
       </Box>
       <Box paddingX={1}>
