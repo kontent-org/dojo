@@ -630,12 +630,16 @@ function target(exercises: Exercise[], a: Args): { ex: Exercise; step?: string }
 
 export type Run = { results: Map<string, Result> | null; output: string; ok: boolean; errors: string | null };
 
-/** The command that runs an exercise's tests, every test included (ignored ones too), and where. */
-function testCommand(rootDir: string, ex: Exercise): { cmd: string[]; cwd: string } {
+/**
+ * The command that runs an exercise's tests, every test included (ignored ones too), and where.
+ * With `only`, a cargo exercise runs just the tests whose names contain it: one mini-project's.
+ */
+export function testCommand(rootDir: string, ex: Exercise, only?: string): { cmd: string[]; cwd: string } {
   let cmd = [...ex.tests.run];
   if (ex.tests.runner === "cargo" && !cmd.includes("--include-ignored")) {
     cmd = cmd.includes("--") ? [...cmd, "--include-ignored"] : [...cmd, "--", "--include-ignored"];
   }
+  if (only && ex.tests.runner === "cargo") cmd = [...cmd, only];
   return { cmd, cwd: join(rootDir, ex.tests.cwd ?? ".") };
 }
 
@@ -653,9 +657,9 @@ export function runTests(rootDir: string, ex: Exercise): Run {
   return runFrom(ex, r.exitCode, `${r.stdout.toString()}\n${r.stderr.toString()}`);
 }
 
-/** The same, without blocking: the TUI keeps drawing while the tests run. */
-export async function runTestsAsync(rootDir: string, ex: Exercise): Promise<Run> {
-  const { cmd, cwd } = testCommand(rootDir, ex);
+/** The same, without blocking: the TUI keeps drawing while the tests run. `only` as in `testCommand`. */
+export async function runTestsAsync(rootDir: string, ex: Exercise, only?: string): Promise<Run> {
+  const { cmd, cwd } = testCommand(rootDir, ex, only);
   const p = Bun.spawn({ cmd, cwd, stdout: "pipe", stderr: "pipe", timeout: 15 * 60_000 });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return runFrom(ex, code, `${out}\n${err}`);
@@ -1346,7 +1350,7 @@ async function uiCommand(rootDir: string): Promise<number> {
     lesson: (ex) => read(rootDir, ex.lesson),
     section: lessonSection,
     stepStates,
-    runTests: (ex) => runTestsAsync(rootDir, ex),
+    runTests: (ex, only) => runTestsAsync(rootDir, ex, only),
     prepare: (opts) => prepare(rootDir, opts),
     send: (p, fresh) => send(rootDir, p, { fresh }),
     costLine,

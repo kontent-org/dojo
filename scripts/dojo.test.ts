@@ -17,6 +17,7 @@ import {
   stepsFrom,
   tasksOf,
   tasksText,
+  testCommand,
   validate,
   warmUp,
 } from "./dojo";
@@ -432,5 +433,19 @@ describe("tasks", () => {
     });
     expect(tasksText([ran])).toContain("`dojo done shop` releases the files");
     expect(tasksText([])).toBe("Nothing left: no exercise is in progress.");
+  });
+});
+
+describe("the test command", () => {
+  test("runs every test, the ignored ones too, or just one mini-project's", () => {
+    expect(testCommand(ROOT, exercise())).toEqual({ cmd: ["cargo", "test", "--", "--include-ignored"], cwd: "/repo/engine" });
+    expect(testCommand(ROOT, exercise(), "adds_up").cmd).toEqual(["cargo", "test", "--", "--include-ignored", "adds_up"]);
+    const own = exercise({ tests: { runner: "cargo", file: "t.rs", run: ["cargo", "test", "-p", "shop", "--", "--include-ignored"] } });
+    expect(testCommand(ROOT, own, "adds_up").cmd).toEqual(["cargo", "test", "-p", "shop", "--", "--include-ignored", "adds_up"]);
+  });
+
+  test("a command runner has no single test to run, so it runs them all", () => {
+    const cmd = exercise({ tests: { runner: "command", file: "t.test.ts", run: ["bun", "test"] } });
+    expect(testCommand(ROOT, cmd, "adds_up").cmd).toEqual(["bun", "test"]);
   });
 });
