@@ -1,0 +1,42 @@
+---
+// Starlight's page title id (its constants aren't exported); the skip link and "Overview" point at it.
+const PAGE_TITLE_ID = "_top";
+import Figure from "./Figure.astro";
+
+const { entry } = Astro.locals.starlightRoute;
+const n = (entry.data as { n?: number }).n ?? 0;
+// The home page (n 0) has its own title, in the cover.
+---
+
+{n > 0 && (<div class="dojo-title">
+  <h1 id={PAGE_TITLE_ID}>{entry.data.title}</h1>
+  <Figure n={n} size={132} current class="dojo-title-figure" />
+</div>)}
+
+<style>
+  .dojo-title {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    padding-block: 1.5rem 1.75rem;
+    border-bottom: 2px solid var(--dojo-ink);
+  }
+  h1 {
+    font-family: var(--dojo-display);
+    font-weight: 850;
+    font-stretch: 92%;
+    font-size: clamp(2.75rem, 5.5vw, 5rem);
+    line-height: 0.92;
+    letter-spacing: -0.035em;
+    color: var(--dojo-ink);
+    text-wrap: balance;
+    margin: 0;
+  }
+  @media (max-width: 50rem) {
+    .dojo-title :global(.dojo-title-figure) {
+      width: 72px;
+      height: 72px;
+    }
+  }
+</style>

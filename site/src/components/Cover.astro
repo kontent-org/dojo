@@ -1,0 +1,96 @@
+---
+import { Code } from "@astrojs/starlight/components";
+import pages from "../content/pages.json";
+import Figure from "./Figure.astro";
+
+// The README's lede: its bold first sentence is the claim, the rest the explanation.
+const [, claim = "", rest = pages.lede] = /^\*\*(.+?)\*\*\s*(.*)$/s.exec(pages.lede) ?? [];
+const first = pages.pages[0];
+---
+
+<section class="cover">
+  <div class="cover-type">
+    <h1 class="cover-title" id="_top">dojo</h1>
+    <p class="cover-claim">{claim}</p>
+    <p class="cover-rest">{rest}</p>
+  </div>
+  <Figure n={0} size={300} current class="cover-figure" />
+  <div class="cover-start">
+    <Code lang="sh" code="npm install -g @kontent-org/dojo" frame="none" />
+    <div class="cover-actions">
+      <a class="dojo-action primary" href={`/${first.slug}/`}>Install</a>
+      <a class="dojo-action" href="/the-tui/">The TUI</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .cover {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--dojo-gutter);
+    row-gap: 2.5rem;
+    padding-block: 2rem 3.5rem;
+    border-bottom: 2px solid var(--dojo-ink);
+    margin-bottom: 3rem;
+  }
+  .cover-type {
+    grid-column: 1 / span 8;
+  }
+  .cover-title {
+    font-family: var(--dojo-display);
+    font-weight: 900;
+    font-stretch: 88%;
+    font-size: clamp(5rem, 16vw, 12rem);
+    line-height: 0.8;
+    letter-spacing: -0.04em;
+    color: var(--dojo-ink);
+    margin: 0 0 2.25rem;
+  }
+  .cover-claim {
+    font-family: var(--dojo-display);
+    font-weight: 700;
+    font-size: clamp(1.5rem, 2.6vw, 2.25rem);
+    line-height: 1.1;
+    letter-spacing: -0.015em;
+    color: var(--dojo-ink);
+    max-width: 22ch;
+    margin: 0 0 1rem;
+  }
+  .cover-rest {
+    font-size: 1.125rem;
+    max-width: 52ch;
+    margin: 0;
+  }
+  .cover :global(.cover-figure) {
+    grid-column: 9 / span 4;
+    justify-self: end;
+    align-self: end;
+    width: 100%;
+    max-width: 300px;
+    height: auto;
+  }
+  .cover-start {
+    grid-column: 1 / span 7;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .cover-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 50rem) {
+    .cover-type,
+    .cover-start {
+      grid-column: 1 / -1;
+    }
+    .cover :global(.cover-figure) {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      justify-self: end;
+      max-width: 120px;
+    }
+  }
+</style>

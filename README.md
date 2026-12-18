@@ -290,6 +290,7 @@ dojo hint --show-prompt   # from a repo with an exercise, to see what a model is
 - `scripts/models.ts`: Claude (through `@anthropic-ai/sdk`, loaded only when Claude is asked, so the hooks run without `bun install`), OpenAI-compatible, Gemini and Ollama.
 - `scripts/tutor.ts`: the prompt, the redaction and the hint rungs.
 - `skills/`, `hooks/`, `.claude-plugin/`: the Claude Code plugin.
+- `site/`: the docs site, made from this README: each `## ` section is a page. Edit the README to change the docs; `site/README.md` says how to build and deploy it.
 
 ### Releasing
 

@@ -2,3 +2,8 @@
 *.test.ts export-ignore
 .github export-ignore
 .gitattributes export-ignore
+# The docs site and design notes: in the repo, not in releases.
+site export-ignore
+.impeccable export-ignore
+PRODUCT.md export-ignore
+DESIGN.md export-ignore
