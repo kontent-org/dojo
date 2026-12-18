@@ -9,8 +9,8 @@
 import { Box, Text, render, useApp, useInput, useWindowSize } from "ink";
 import React, { useEffect, useMemo, useState } from "react";
 import type { Exercise, Prepared, Result, Run, Sent, Step, StepState, StepStatus, TestFn } from "./dojo";
-import { allowed, dollars, spent, spentToday } from "./frugal";
-import { CLAUDE_FOR, type Task, savedConfig, savedModel, showSpec } from "./models";
+import { allowed, dollars, priced, spent, spentToday } from "./frugal";
+import { CLAUDE_FOR, PLAN, type Task, savedConfig, savedModel, showSpec } from "./models";
 
 export type UiDeps = {
   load: () => Exercise[];
@@ -149,7 +149,8 @@ function modelSummary(localModels: string[]): string {
   if (process.env.DOJO_MODEL) return `${process.env.DOJO_MODEL} (DOJO_MODEL)`;
   if (saved) return saved;
   if (localModels.length) return `ollama:${localModels[0]} · free`;
-  return `${short(CLAUDE_FOR.hint)} hints · ${short(CLAUDE_FOR.debug)} debug`;
+  const claude = `${short(CLAUDE_FOR.hint)} hints · ${short(CLAUDE_FOR.debug)} debug`;
+  return Bun.which("claude") ? `Claude plan: ${claude}` : claude;
 }
 
 // ---------------------------------------------------------------- the app
@@ -265,12 +266,12 @@ export function App({ deps }: { deps: UiDeps }) {
         add(`Model   ${showSpec(p.spec)}`);
         add(`        ${p.why}`, { dim: true });
         add(`Sends   about ${p.estimate.input.toLocaleString()} tokens; the answer is capped at ${p.budget.maxTokens.toLocaleString()}`);
-        add(`Costs   ${dollars(p.estimate.dollars)}${p.estimate.dollars ? " at most" : ""}${p.saved ? " if asked again" : ""}`, {
+        add(`Costs   ${PLAN[p.spec.provider] ? priced(p.spec, null) : `${dollars(p.estimate.dollars)}${p.estimate.dollars ? " at most" : ""}`}${p.saved ? " if asked again" : ""}`, {
           color: p.estimate.dollars ? undefined : "green",
         });
         const budget = savedConfig().budget;
         add(`Today   ${spent(today)}${budget !== undefined ? ` of ${spent(budget)}` : ""}`, { dim: true });
-        if (p.spec.provider !== "ollama") add(`Your code and the lesson go to ${p.spec.provider}.`, { dim: true });
+        if (p.spec.provider !== "ollama") add(`Your code and the lesson go to ${PLAN[p.spec.provider]?.to ?? p.spec.provider}.`, { dim: true });
         add("");
         add(p.saved ? "enter shows it · f asks again · esc closes" : gate.ok ? "enter asks · esc closes" : "esc closes", { dim: true });
         return lines;

@@ -187,11 +187,13 @@ Pick the model once with `dojo model` (it shows what you have), per command with
 | Model | Set up | Example |
 |---|---|---|
 | Ollama, on your machine | `ollama pull qwen3:8b`: free, and your code never leaves the laptop | `ollama:qwen3:8b` |
-| Claude | `ant auth login`, or `ANTHROPIC_API_KEY` | unchosen: Haiku 5.5 for hints, Sonnet 5.5 for debug and review; `claude` pins Opus 5.5 |
+| Claude, on your Claude plan | Claude Code installed and logged in (`claude`, then `/login`): no API credits, it counts toward your plan's usage | `claude-code`: Haiku 5.5 for hints, Sonnet 5.5 for debug and review; `claude-code:<model>` pins one |
+| OpenAI's models, on your ChatGPT plan | Codex installed and logged in with ChatGPT (`codex login`): no API credits | `codex:<model>`, a model your plan has |
+| Claude, on API credits | `ant auth login`, or `ANTHROPIC_API_KEY` | unchosen: Haiku 5.5 for hints, Sonnet 5.5 for debug and review; `claude` pins Opus 5.5 |
 | OpenAI, or anything OpenAI-compatible | `OPENAI_API_KEY`; `OPENAI_BASE_URL` for another server (LM Studio, OpenRouter, a team gateway) | `openai:<model>` |
 | Gemini | `GEMINI_API_KEY` | `gemini:<model>` |
 
-With nothing chosen, dojo uses a running Ollama model, else the Claude for the task (see "Spending less"). Your choice and budget are kept in `~/.config/dojo/config.json`, for you only. Hint rungs are counted in `.git/dojo/hints.json`, so they are yours too.
+With nothing chosen, dojo uses a running Ollama model, else the Claude for the task: on your Claude plan through Claude Code when it is installed, else on API credits (see "Spending less"). On a plan, the agent's command runs in an empty folder with no tools and no settings, so it only answers, and API keys are kept from it, so the plan pays and not your credits. Your choice and budget are kept in `~/.config/dojo/config.json`, for you only. Hint rungs are counted in `.git/dojo/hints.json`, so they are yours too.
 
 ### Spending less
 

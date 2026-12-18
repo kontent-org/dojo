@@ -205,3 +205,84 @@ describe("ollama", () => {
     expect(withoutThinking("<think>a</think>One.<think>b</think> Two.")).toBe("One. Two.");
   });
 });
+
+describe("on the person's plan: Claude Code and Codex", () => {
+  /** A command runner that records each call and answers with `out`. */
+  function fakeRun(out: { code?: number; stdout?: string; stderr?: string }) {
+    const calls: { cmd: string[]; input: string; cwd: string; env: Record<string, string | undefined> }[] = [];
+    const run = async (cmd: string[], o: { input: string; cwd: string; env: Record<string, string | undefined> }) => {
+      calls.push({ cmd, ...o });
+      return { code: out.code ?? 0, stdout: out.stdout ?? "", stderr: out.stderr ?? "" };
+    };
+    return { run, calls };
+  }
+  const env = { ANTHROPIC_API_KEY: "sk-api", OPENAI_API_KEY: "sk-openai", HOME: "/home/ana" };
+
+  test("names: claude-code (or cc) picks the Claude for the task; codex needs a model", async () => {
+    expect(parseSpec("claude-code")).toEqual({ provider: "claude-code", model: "" });
+    expect(parseSpec("cc:claude-sonnet-5-5")).toEqual({ provider: "claude-code", model: "claude-sonnet-5-5" });
+    expect(parseSpec("codex:gpt-x")).toEqual({ provider: "codex", model: "gpt-x" });
+    expect(() => parseSpec("codex")).toThrow("Name the codex model");
+    const none = async () => [];
+    expect((await chooseModel({ env: {}, saved: "claude-code", ollamaModels: none, task: "debug" })).spec).toEqual({
+      provider: "claude-code",
+      model: "claude-sonnet-5-5",
+    });
+  });
+
+  test("with Claude Code installed and nothing chosen, the Claude plan is the default; Ollama still comes first", async () => {
+    const none = async () => [];
+    const chosen = await chooseModel({ env: {}, ollamaModels: none, task: "hint", has: (c) => c === "claude" });
+    expect(chosen.spec).toEqual({ provider: "claude-code", model: "claude-haiku-5-5" });
+    expect(chosen.why).toContain("your Claude plan");
+    expect((await chooseModel({ env: {}, ollamaModels: none, task: "hint", has: () => false })).spec.provider).toBe("anthropic");
+    expect((await chooseModel({ env: {}, ollamaModels: async () => ["qwen3:8b"], task: "hint", has: () => true })).spec.provider).toBe("ollama");
+  });
+
+  test("Claude Code answers with no tools, no settings, in an empty folder, and without API keys", async () => {
+    const { run, calls } = fakeRun({
+      stdout: JSON.stringify({ result: "Look at the match.", is_error: false, usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 400, cache_creation_input_tokens: 0 } }),
+    });
+    const a = await complete({ provider: "claude-code", model: "claude-haiku-5-5" }, { ...PROMPT, context: "The step." }, { env, run }, TASK_BUDGET.hint);
+    expect(a).toEqual({ text: "Look at the match.", usage: { input: 10, output: 5, cacheRead: 400, cacheWrite: 0 } });
+    const [c] = calls;
+    expect(c.cmd.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-haiku-5-5"]);
+    expect(c.cmd).toContain("--no-session-persistence");
+    expect(c.cmd[c.cmd.indexOf("--tools") + 1]).toBe("");
+    expect(c.cmd[c.cmd.indexOf("--setting-sources") + 1]).toBe("");
+    expect(c.cmd[c.cmd.indexOf("--system-prompt") + 1]).toBe("Be a tutor.");
+    expect(c.cmd[c.cmd.indexOf("--effort") + 1]).toBe("low");
+    expect(c.input).toBe("The step.\n\nWhy does it fail?");
+    expect(c.env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(c.env.HOME).toBe("/home/ana");
+    expect(c.cwd).toContain("dojo-ask-");
+  });
+
+  test("Claude Code's errors say what to do", async () => {
+    const failed = fakeRun({ stdout: JSON.stringify({ is_error: true, result: "Not logged in · Please run /login" }) });
+    expect(complete({ provider: "claude-code", model: "m" }, PROMPT, { env, run: failed.run })).rejects.toThrow("Claude Code: Not logged in");
+    const garbled = fakeRun({ code: 1, stdout: "", stderr: "boom" });
+    expect(complete({ provider: "claude-code", model: "m" }, PROMPT, { env, run: garbled.run })).rejects.toThrow("Is it logged in?");
+  });
+
+  test("Codex answers read-only, on the model named, without API keys; its errors come through", async () => {
+    const ok = fakeRun({});
+    // Codex writes its answer to the -o file: the fake writes it there.
+    const run = async (cmd: string[], o: { input: string; cwd: string; env: Record<string, string | undefined> }) => {
+      await Bun.write(cmd[cmd.indexOf("-o") + 1], "Read the test again.");
+      return ok.run(cmd, o);
+    };
+    const a = await complete({ provider: "codex", model: "gpt-x" }, PROMPT, { env, run }, TASK_BUDGET.debug);
+    expect(a.text).toBe("Read the test again.");
+    const [c] = ok.calls;
+    expect(c.cmd.slice(0, 2)).toEqual(["codex", "exec"]);
+    expect(c.cmd[c.cmd.indexOf("-s") + 1]).toBe("read-only");
+    expect(c.cmd[c.cmd.indexOf("-m") + 1]).toBe("gpt-x");
+    expect(c.cmd).toContain('model_reasoning_effort="medium"');
+    expect(c.input.startsWith("Be a tutor.")).toBe(true);
+    expect(c.env.OPENAI_API_KEY).toBeUndefined();
+
+    const bad = fakeRun({ code: 1, stderr: "ERROR: The 'gpt-y' model is not supported when using Codex with a ChatGPT account." });
+    expect(complete({ provider: "codex", model: "gpt-y" }, PROMPT, { env, run: bad.run })).rejects.toThrow("Codex: The 'gpt-y' model is not supported");
+  });
+});
