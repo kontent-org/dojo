@@ -1,6 +1,6 @@
 {
   "name": "dojo",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Learn by building: code reserved for a person to write, with the agent as tutor, debugger and test writer, never the author. Slash commands for status, the next mini-project, hints, debugging, reviews and setting up exercises; hooks that keep agents from writing reserved code. Its CLI brings the same to Codex, Gemini CLI, Copilot, OpenCode and Cursor, and to any model.",
   "author": {
     "name": "Kontent"

@@ -18,7 +18,8 @@ export type UiDeps = {
   lesson: (ex: Exercise) => string | null;
   section: (lesson: string, test: string) => string | null;
   stepStates: (steps: Step[], tests: TestFn[], results: Map<string, Result> | null) => StepStatus[];
-  runTests: (ex: Exercise) => Promise<Run>;
+  /** Every test, or with `only` (cargo) just that mini-project's. */
+  runTests: (ex: Exercise, only?: string) => Promise<Run>;
   prepare: (opts: { task: Task; id: string; step?: string; question?: string; run: Run }) => Promise<Prepared>;
   send: (p: Prepared, fresh: boolean) => Promise<Sent>;
   costLine: (p: Prepared, s: Sent) => string;
@@ -176,6 +177,8 @@ export function App({ deps }: { deps: UiDeps }) {
   const [right, setRight] = useState<Right>({ kind: "lesson" });
   const [scroll, setScroll] = useState(0);
   const [runs, setRuns] = useState<Record<string, Run>>({});
+  // What the last run's output covers, per exercise: one mini-project, or every test.
+  const [ranWhat, setRanWhat] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; color?: string } | null>(null);
   const [localModels, setLocal] = useState<string[]>([]);
@@ -278,26 +281,40 @@ export function App({ deps }: { deps: UiDeps }) {
     setPane("right");
   };
 
-  async function runNow(target: Exercise): Promise<Run> {
-    setBusy("Running the tests…");
+  /**
+   * Runs the tests: with `one`, just that mini-project's (cargo), its result merged
+   * into what the earlier runs found; without, every test.
+   */
+  async function runNow(target: Exercise, one?: Step): Promise<Run> {
+    const single = one && target.tests.runner === "cargo" ? one : undefined;
+    setBusy(single ? `Testing ${single.n} · ${single.test}…` : "Running every test…");
     try {
-      const r = await deps.runTests(target);
-      setRuns((all) => ({ ...all, [target.id]: r }));
-      const s = deps.stepStates(target.steps, deps.tests(target), r.results);
+      const r = await deps.runTests(target, single?.test);
+      const prev = runs[target.id];
+      const merged: Run = single && !r.errors && r.results && prev?.results ? { ...r, results: new Map([...prev.results, ...r.results]) } : r;
+      setRuns((all) => ({ ...all, [target.id]: merged }));
+      setRanWhat((all) => ({ ...all, [target.id]: single ? `${single.n} · ${single.test}` : "every test" }));
+      const s = deps.stepStates(target.steps, deps.tests(target), merged.results);
       const count = (st: StepState) => s.filter((x) => x.state === st).length;
+      const mine = single && s.find((x) => x.test === single.test);
       setNote(
         r.errors
           ? { text: "It doesn't compile: o shows why.", color: "red" }
-          : target.tests.runner !== "cargo"
-            ? r.ok
-              ? { text: "The tests pass.", color: "green" }
-              : { text: "The tests fail: o shows the output.", color: "red" }
-            : {
-                text: `${count("done")} of ${s.length} pass${count("failing") ? ` · ${count("failing")} fail` : ""}${count("ready") ? ` · ${count("ready")} ready to un-ignore` : ""}`,
-                color: count("failing") ? "yellow" : "green",
-              },
+          : mine
+            ? {
+                text: `${mine.n} · ${mine.test}: ${WORD[mine.state]}${mine.state === "failing" ? " · o shows why" : ""}`,
+                color: mine.state === "failing" || mine.state === "missing" ? "red" : mine.state === "done" || mine.state === "ready" ? "green" : "yellow",
+              }
+            : target.tests.runner !== "cargo"
+              ? r.ok
+                ? { text: "The tests pass.", color: "green" }
+                : { text: "The tests fail: o shows the output.", color: "red" }
+              : {
+                  text: `${count("done")} of ${s.length} pass${count("failing") ? ` · ${count("failing")} fail` : ""}${count("ready") ? ` · ${count("ready")} ready to un-ignore` : ""}`,
+                  color: count("failing") ? "yellow" : "green",
+                },
       );
-      return r;
+      return merged;
     } finally {
       setBusy(null);
     }
@@ -306,9 +323,9 @@ export function App({ deps }: { deps: UiDeps }) {
   async function ask(task: Task, question?: string) {
     if (!ex) return;
     try {
-      const r = run ?? (await runNow(ex));
-      // Not chosen by hand: the first mini-project not done, now that the tests have said which.
-      const on = stepIndex === null ? deps.stepStates(ex.steps, tests, r.results).find((x) => x.state !== "done") ?? step : step;
+      // Always the highlighted mini-project: its test runs first if nothing has run yet.
+      const on = step;
+      const r = run ?? (await runNow(ex, on));
       setBusy("Getting it ready…");
       const p = await deps.prepare({ task, id: ex.id, step: on ? String(on.n) : undefined, question, run: r });
       show({ kind: "confirm", p });
@@ -377,7 +394,11 @@ export function App({ deps }: { deps: UiDeps }) {
     if (key.pageDown || input === " ") return setScroll((s) => Math.min(maxScroll, s + inner - 1));
     if (key.pageUp) return setScroll((s) => Math.max(0, s - inner + 1));
     if (!ex) return;
-    if (input === "t") return void runNow(ex).catch((e) => setNote({ text: (e as Error).message, color: "red" }));
+    // Every key below acts on the highlighted mini-project: pin it, so a run can't move it.
+    if ("thdrap".includes(input) && stepIndex === null && states.length) setStepIndex(current);
+    const failed = (e: unknown) => setNote({ text: (e as Error).message, color: "red" });
+    if (input === "t") return void runNow(ex, step).catch(failed);
+    if (input === "T") return void runNow(ex).catch(failed);
     if (input === "o") return show({ kind: "output" });
     if (input === "l") return show({ kind: "lesson" });
     if (input === "a") return show({ kind: "question", text: "" });
@@ -408,7 +429,7 @@ export function App({ deps }: { deps: UiDeps }) {
     right.kind === "lesson"
       ? "Lesson"
       : right.kind === "output"
-        ? "Test output"
+        ? `Test output${ranWhat[ex.id] ? ` · ${ranWhat[ex.id]}` : ""}`
         : right.kind === "question"
           ? "Ask the tutor"
           : right.kind === "confirm"
@@ -421,7 +442,8 @@ export function App({ deps }: { deps: UiDeps }) {
       : right.kind === "confirm"
         ? [["enter", right.p.saved ? "show" : "ask"], ...(right.p.saved ? ([["f", "ask again"]] as [string, string][]) : []), ["esc", "back"]]
         : [
-            ["t", "test"],
+            ["t", "test this"],
+            ["T", "test all"],
             ["h", "hint"],
             ["d", "debug"],
             ["r", "review"],

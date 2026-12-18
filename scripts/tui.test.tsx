@@ -83,7 +83,7 @@ function prepared(over: Partial<Prepared> = {}): Prepared {
 }
 
 function setup(over: Partial<UiDeps> = {}) {
-  const calls = { runs: 0, prepare: [] as unknown[], send: [] as boolean[] };
+  const calls = { runs: 0, only: [] as (string | undefined)[], prepare: [] as unknown[], send: [] as boolean[] };
   const answer: Sent = { text: "Think about what **nothing** costs.", removed: 0, usage: { input: 300, output: 40, cacheRead: 4000, cacheWrite: 0 }, dollars: 0.0001, fromSaved: false, today: 0.0001 };
   const deps: UiDeps = {
     load: () => [EX],
@@ -95,9 +95,11 @@ function setup(over: Partial<UiDeps> = {}) {
     lesson: () => LESSON,
     section: lessonSection,
     stepStates,
-    runTests: async () => {
+    runTests: async (_ex, only) => {
       calls.runs++;
-      return RUN;
+      calls.only.push(only);
+      if (!only || !RUN.results) return RUN;
+      return { ...RUN, results: new Map([...RUN.results].filter(([name]) => name.includes(only))) };
     },
     prepare: async (o) => {
       calls.prepare.push(o);
@@ -152,24 +154,55 @@ describe("the TUI", () => {
     app.unmount();
   });
 
-  test("t runs the tests and the list shows what passed and what failed", async () => {
-    const { app, frame } = setup();
+  test("T runs every test and the list shows what passed and what failed", async () => {
+    const { app, frame, calls } = setup();
+    await tick();
+    app.stdin.write("T");
+    await tick();
+    expect(calls.only).toEqual([undefined]);
+    expect(frame()).toContain("1 of 3 pass · 1 fail");
+    expect(frame()).toContain("✗");
+    // Not pinned by T: the highlight follows the first mini-project not done.
+    expect(frame()).toContain("Learn first");
+    expect(frame()).not.toContain("**Learn first**");
+    app.unmount();
+  });
+
+  test("t tests only the highlighted mini-project, and the highlight stays where it is", async () => {
+    const { app, frame, calls } = setup();
+    await tick();
+    app.stdin.write("k");
+    await tick();
+    app.stdin.write("k");
     await tick();
     app.stdin.write("t");
     await tick();
-    expect(frame()).toContain("1 of 3 pass · 1 fail");
-    expect(frame()).toContain("✗");
-    expect(frame()).toContain("Learn first");
-    expect(frame()).not.toContain("**Learn first**");
+    expect(calls.only).toEqual(["prices_add_up"]);
+    expect(frame()).toContain("1 · prices_add_up: passes");
+    expect(frame()).toContain("Add them.");
+    app.stdin.write("j");
+    await tick();
+    app.stdin.write("t");
+    await tick();
+    expect(calls.only).toEqual(["prices_add_up", "an_empty_basket_is_free"]);
+    expect(frame()).toContain("2 · an_empty_basket_is_free: fails · o shows why");
+    // Both results are kept: 1 still passes.
+    expect(frame()).toContain("✓");
+    app.stdin.write("o");
+    await tick();
+    expect(frame()).toContain("Test output · 2 · an_empty_basket_is_free");
     app.unmount();
   });
 
   test("a hint shows its model and cost first, and is sent only on enter", async () => {
     const { app, frame, calls } = setup();
     await tick();
+    app.stdin.write("k");
+    await tick();
     app.stdin.write("h");
     await tick(60);
-    expect(calls.runs).toBe(1);
+    // The highlighted mini-project's test runs, and the hint is for it.
+    expect(calls.only).toEqual(["an_empty_basket_is_free"]);
     expect(calls.prepare[0]).toMatchObject({ task: "hint", id: "fruit", step: "2" });
     expect(frame()).toContain("Before it's sent");
     expect(frame()).toContain("anthropic:claude-haiku-5-5");

@@ -84,10 +84,10 @@ In a repo with exercises, `dojo` on its own opens the TUI (`dojo ui` does too; p
 │·  3 every_issue_has_a_s… ││ Learn first                                              │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────────────╯
  2 · what_the_plan_decided: fails
- t test  h hint  d debug  r review  a ask  p warm-up  o output  tab pane  q quit
+ t test this  T test all  h hint  d debug  r review  a ask  p warm-up  o output  tab pane  q quit
 ```
 
-The mini-projects on the left, the lesson for the one you're on at the right, and the tutor a key away. `t` runs the tests without freezing the screen, `o` shows their output, `p` writes the warm-up. `h`, `d`, `r` and `a` (a question you type) show **what would be sent, to which model, and what it would cost before anything is**: `enter` sends it, `esc` doesn't. A saved answer for the same question on the same code is free (`f` asks again), and past your daily budget nothing paid is sent. `tab` moves between panes; `j`/`k` or the arrows move and scroll.
+The mini-projects on the left, the lesson for the one you're on at the right, and the tutor a key away. **Every key acts on the highlighted mini-project**, and the highlight moves only when you move it. `t` runs its test alone (a Rust exercise; others have one set of tests), `T` runs every test, both without freezing the screen, and `o` shows the output of the last run. `p` writes its warm-up. `h`, `d`, `r` and `a` (a question you type) show **what would be sent, to which model, and what it would cost before anything is**: `enter` sends it, `esc` doesn't. A saved answer for the same question on the same code is free (`f` asks again), and past your daily budget nothing paid is sent. `tab` moves between panes; `j`/`k` or the arrows move and scroll.
 
 ## Set up your agents
 
