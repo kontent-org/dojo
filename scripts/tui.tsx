@@ -299,10 +299,16 @@ export function App({ deps }: { deps: UiDeps }) {
       const mine = single && s.find((x) => x.test === single.test);
       setNote(
         r.errors
-          ? { text: "It doesn't compile: o shows why.", color: "red" }
+          ? { text: `It doesn't compile, so no test can run${single ? ", this one included" : ""}: o shows where.`, color: "red" }
           : mine
             ? {
-                text: `${mine.n} · ${mine.test}: ${WORD[mine.state]}${mine.state === "failing" ? " · o shows why" : ""}`,
+                text: `${mine.n} · ${mine.test}: ${WORD[mine.state]}${
+                  r.setAside?.length
+                    ? ` · ran with ${r.setAside.map((a) => a.name).join(", ")} set aside: it doesn't compile yet · o shows why`
+                    : mine.state === "failing"
+                      ? " · o shows why"
+                      : ""
+                }`,
                 color: mine.state === "failing" || mine.state === "missing" ? "red" : mine.state === "done" || mine.state === "ready" ? "green" : "yellow",
               }
             : target.tests.runner !== "cargo"
