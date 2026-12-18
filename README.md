@@ -123,6 +123,8 @@ dojo debug                      # why it fails, and where
 dojo review                     # what you wrote, reviewed in words
 dojo ask "what should I learn first?"
 dojo hint --show-prompt         # what would be sent, without sending it
+dojo hint --estimate            # what it would cost, without sending it
+dojo usage                      # what asking cost, today and this month
 ```
 
 Pick the model once with `dojo model` (it shows what you have), per command with `--model`, or with `DOJO_MODEL`:
@@ -130,11 +132,25 @@ Pick the model once with `dojo model` (it shows what you have), per command with
 | Model | Set up | Example |
 |---|---|---|
 | Ollama, on your machine | `ollama pull qwen3:8b`: free, and your code never leaves the laptop | `ollama:qwen3:8b` |
-| Claude | `ant auth login`, or `ANTHROPIC_API_KEY` | `claude` (Opus 5.5), `anthropic:claude-sonnet-5-5` |
+| Claude | `ant auth login`, or `ANTHROPIC_API_KEY` | unchosen: Haiku 5.5 for hints, Sonnet 5.5 for debug and review; `claude` pins Opus 5.5 |
 | OpenAI, or anything OpenAI-compatible | `OPENAI_API_KEY`; `OPENAI_BASE_URL` for another server (LM Studio, OpenRouter, a team gateway) | `openai:<model>` |
 | Gemini | `GEMINI_API_KEY` | `gemini:<model>` |
 
-With nothing chosen, dojo uses a running Ollama model, else Claude. Your choice is kept in `~/.config/dojo/config.json`, for you only. Hint rungs are counted in `.git/dojo/hints.json`, so they are yours too.
+With nothing chosen, dojo uses a running Ollama model, else the Claude for the task (see "Spending less"). Your choice and budget are kept in `~/.config/dojo/config.json`, for you only. Hint rungs are counted in `.git/dojo/hints.json`, so they are yours too.
+
+### Spending less
+
+Asking a model costs credits; dojo spends as few as it can:
+
+- **Free first.** `dojo status`, `next`, `tasks` and the TUI read the tests, the failures and the lesson locally: no model. A running Ollama model is asked before any paid one.
+- **The cheapest model that does the job.** Unless you choose one, a hint or a question goes to Claude Haiku 5.5 at low effort without extended thinking, and a debug or a review to Claude Sonnet 5.5. Choosing a model (`dojo model`, `--model`) pins it for everything.
+- **Cached prompts.** The tutor's rules and the step (its test and lesson) come first and are cached: the second and third hint on a step read them at a tenth of the price or less, if asked within five minutes.
+- **Saved answers.** The same question on the same code is answered from `.git/dojo/answers`, free. `--fresh` asks again.
+- **A cap on every answer**, by task, so a model can't run on.
+- **What it costs, before and after.** `--estimate` says what a question would cost without sending it; every answer ends with its tokens (how many cached), its price, and today's total. `dojo usage` shows each day and the month.
+- **A daily budget.** `dojo model --budget 0.50` refuses a paid question that would pass $0.50 in a day; local models are never refused.
+
+Prices are estimates from list prices, for Claude; other providers show tokens. Your provider's bill is the record.
 
 Every answer is checked before you see it: a code block that uses the exercise's own types or functions is taken out, whatever the model wrote. Small local models drift from the rules more than large ones (a "first hint" may say more than the idea); if one does, ask a bigger model, or ask it to stop at the idea.
 

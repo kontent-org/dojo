@@ -5,9 +5,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Prompt } from "./models";
+import type { Prompt, Task } from "./models";
 
-export type Task = "ask" | "hint" | "debug" | "review";
+export type { Task };
 
 /** A skill's body without its frontmatter. */
 export const skillBody = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
@@ -135,6 +135,11 @@ const TASK_SKILL: Record<Task, string | null> = { ask: null, hint: "hint", debug
 /**
  * The system prompt is the tutor's rules and the task's skill, as the agents
  * read them. The message carries what those skills would have run or read.
+ *
+ * Ordered to be cached: the system prompt is the same for every hint, and the
+ * context (the step, its test and its lesson) for every hint on one step, so
+ * Claude reads both from its cache after the first. What changes (the code,
+ * the results, the rung, the question) comes last.
  */
 export function buildPrompt(task: Task, ctx: Context, skills: (name: string) => string): Prompt {
   const parts = [
@@ -145,23 +150,27 @@ export function buildPrompt(task: Task, ctx: Context, skills: (name: string) => 
   ];
   const own = TASK_SKILL[task];
   if (own) parts.push(neutral(skillBody(skills(own))));
-  if (task === "hint" && ctx.rung) {
-    parts.push(
-      `This is hint rung ${ctx.rung} for this step: give rung ${ctx.rung} only${ctx.rung === 3 ? ". If they still need more after this one, offer to explain the idea another way, or say they can unlock the exercise" : ""}.`,
-    );
-  }
 
-  const user = [
+  const context = [
     `# Exercise: ${ctx.exercise.title} (${ctx.exercise.id})`,
     `${ctx.exercise.owner} is writing: ${ctx.exercise.reserved.join(", ")}`,
   ];
-  if (ctx.step) user.push("", `# Step ${ctx.step.n} · ${ctx.step.test}${ctx.step.state ? ` (${ctx.step.state})` : ""}`);
-  if (ctx.test) user.push("", "## The test", "```", ctx.test, "```");
-  if (ctx.lesson) user.push("", "## The lesson's section", ctx.lesson);
+  if (ctx.step) context.push("", `# Step ${ctx.step.n} · ${ctx.step.test}`);
+  if (ctx.test) context.push("", "## The test", "```", ctx.test, "```");
+  if (ctx.lesson) context.push("", "## The lesson's section", ctx.lesson);
+
+  const user: string[] = [];
+  if (ctx.step?.state) user.push(`This step is: ${ctx.step.state}.`);
   for (const c of ctx.code) user.push("", `## Their code: ${c.path} (with line numbers)`, "```", numbered(c.text), "```");
   if (ctx.results) user.push("", "## `dojo status`", "```", ctx.results, "```");
+  if (task === "hint" && ctx.rung) {
+    user.push(
+      "",
+      `This is hint rung ${ctx.rung} for this step: give rung ${ctx.rung} only${ctx.rung === 3 ? ". If they still need more after this one, offer to explain the idea another way, or say they can unlock the exercise" : ""}.`,
+    );
+  }
   user.push("", "## They ask", ctx.question?.trim() || defaultQuestion(task));
-  return { system: parts.join("\n\n"), user: user.join("\n") };
+  return { system: parts.join("\n\n"), context: context.join("\n"), user: user.join("\n").trim() };
 }
 
 const defaultQuestion = (task: Task) =>

@@ -18,7 +18,8 @@
  *
  *   dojo hint [id] [step] [words]        a hint from any model, one rung at a time
  *   dojo debug|review|ask [id] [words]   the same tutor, for a failure, a review, a question
- *   dojo model [provider:model]          which model they use: Claude, OpenAI, Gemini, Ollama (local)
+ *   dojo model [provider:model] [--budget 0.50]  which model to ask, and a daily budget in dollars
+ *   dojo usage                           what asking models cost, today and this month
  *
  *   dojo setup [--check]                 set up your agents, for every repo: Claude Code, Codex, Gemini CLI,
  *                                        Copilot, OpenCode, Cursor. The installer runs it again on upgrade
@@ -38,7 +39,39 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sync } from "./agents";
 import { DEFAULT_DIR, init, submoduleUrl } from "./init";
 import { claudeSetup, dojoDirFor, dojoHome, markSetup, setupFiles } from "./setup";
-import { chooseModel, complete, ollamaModels, parseSpec, saveModel, savedModel, showSpec } from "./models";
+import {
+  CLAUDE_FOR,
+  type Deps,
+  type ModelSpec,
+  NO_USAGE,
+  TASK_BUDGET,
+  type Usage,
+  chooseModel,
+  complete,
+  ollamaModels,
+  parseSpec,
+  saveConfig,
+  saveModel,
+  savedConfig,
+  savedModel,
+  showSpec,
+} from "./models";
+import {
+  type Saved,
+  allowed,
+  answerKey,
+  answersDir,
+  cost,
+  dollars,
+  estimate,
+  readLog,
+  record,
+  spent,
+  saveAnswer,
+  savedAnswer,
+  spentToday,
+  today as todayDate,
+} from "./frugal";
 import {
   type Task,
   buildPrompt,
@@ -485,7 +518,7 @@ const read = (rootDir: string, path: string | undefined) =>
 
 const who = () =>
   Bun.spawnSync({ cmd: ["git", "config", "user.name"], stdout: "pipe" }).stdout.toString().trim() || "someone";
-const today = () => new Date().toLocaleDateString("en-CA");
+const today = todayDate;
 
 function testsOf(rootDir: string, ex: Exercise): TestFn[] {
   const src = read(rootDir, ex.tests.file);
@@ -1020,6 +1053,18 @@ function initCommand(rootDir: string, a: Args): number {
 
 async function modelCommand(a: Args): Promise<number> {
   const spec = a.positional[0];
+  const budget = flag(a, "budget");
+  if (budget !== undefined) {
+    const off = budget === "none" || budget === "off" || budget === "true";
+    const value = off ? undefined : Number(budget.replace(/^\$/, ""));
+    if (!off && !(value! >= 0)) {
+      console.error("A daily budget is a number of US dollars, as in `--budget 0.50`; `--budget none` removes it.");
+      return 1;
+    }
+    saveConfig({ budget: value });
+    console.log(off ? "No daily budget." : `Daily budget: ${spent(value!)}. A paid question that would pass it isn't sent.`);
+    if (!spec) return 0;
+  }
   if (spec) {
     saveModel(spec);
     console.log(`dojo will ask ${showSpec(parseSpec(spec))}. Saved for you only, in ~/.config/dojo/config.json.`);
@@ -1034,9 +1079,11 @@ async function modelCommand(a: Args): Promise<number> {
   const has = (k: string) => (process.env[k] ? green("set") : dim("not set"));
   console.log(`${bold("Asking:")} ${showSpec(chosen)} ${dim(`(${why})`)}\n`);
   console.log(`  ollama:<model>     ${local.length ? green(local.join(", ")) : dim("not running")}  free, and your code stays on your machine`);
-  console.log(`  anthropic[:model]  ${dim("`ant auth login`, or ANTHROPIC_API_KEY")} ${has("ANTHROPIC_API_KEY")}  default claude-opus-5-5`);
+  console.log(`  anthropic[:model]  ${dim("`ant auth login`, or ANTHROPIC_API_KEY")} ${has("ANTHROPIC_API_KEY")}  unless you choose: ${CLAUDE_FOR.hint} for hints and questions, ${CLAUDE_FOR.debug} for debug and review`);
   console.log(`  openai:<model>     OPENAI_API_KEY ${has("OPENAI_API_KEY")}  OPENAI_BASE_URL for any OpenAI-compatible server`);
   console.log(`  gemini:<model>     GEMINI_API_KEY ${has("GEMINI_API_KEY")}`);
+  const b = savedConfig().budget;
+  console.log(`\n${bold("Daily budget:")} ${b === undefined ? dim("none (`dojo model --budget 0.50`)") : spent(b)} · spent today ${spent(spentToday())} · \`dojo usage\` for more`);
   console.log(dim("\nChoose with `dojo model ollama:qwen3:8b`, per command with --model, or DOJO_MODEL."));
   return 0;
 }
@@ -1068,31 +1115,52 @@ const gitDir = (rootDir: string) =>
   join(rootDir, ".git");
 
 /** `dojo ask|hint|debug|review`: the tutor's rules and the exercise, sent to the chosen model. */
-async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<number> {
-  const exercises = load(rootDir);
-  const pos = [...a.positional];
-  const ex = pick(exercises, pos[0] && exercises.some((e) => e.id === pos[0]) ? pos.shift() : undefined);
-  const wanted = pos[0] && ex.steps.some((s) => String(s.n) === pos[0] || s.test === pos[0]) ? pos.shift() : undefined;
-  const question = pos.join(" ");
+export type Prepared = {
+  ex: Exercise;
+  step?: Step;
+  rung?: number;
+  task: Task;
+  prompt: ReturnType<typeof buildPrompt>;
+  spec: ModelSpec;
+  why: string;
+  budget: (typeof TASK_BUDGET)[Task];
+  estimate: ReturnType<typeof estimate>;
+  key: string;
+  saved: Saved | null;
+  names: string[];
+  /** Counts the hint rung; done only when the answer is shown. */
+  commit: () => void;
+};
 
+/**
+ * Everything about a question to a model, before anything is spent: the
+ * prompt, the model, what it should cost, and whether the same answer is
+ * already saved. The CLI and the TUI both send it with `send`.
+ */
+export async function prepare(
+  rootDir: string,
+  opts: { task: Task; id?: string; step?: string; question?: string; model?: string; run?: Run; reset?: boolean },
+): Promise<Prepared> {
+  const { task } = opts;
+  const ex = pick(load(rootDir), opts.id);
   const tests = testsOf(rootDir, ex);
-  const run = runTests(rootDir, ex);
+  const run = opts.run ?? runTests(rootDir, ex);
   const states = tests.length ? stepStates(ex.steps, tests, run.results) : [];
-  const step = findStep(ex, wanted, states.length ? states : null);
+  const step = findStep(ex, opts.step, states.length ? states : null);
   const status = states.find((s) => s.test === step?.test);
   const fn = tests.find((t) => t.name === step?.test);
   const lesson = read(rootDir, ex.lesson);
   const code = ex.reserved.map((path) => ({ path, text: read(rootDir, path) ?? "" }));
 
   let rung: number | undefined;
-  const file = rungsFile(gitDir(rootDir));
+  let commit = () => {};
   if (task === "hint" && step) {
+    const file = rungsFile(gitDir(rootDir));
     let rungs = readRungs(file);
-    if (flag(a, "reset") !== undefined) rungs = { ...rungs, [ex.id]: { ...rungs[ex.id], [step.test]: 0 } };
+    if (opts.reset) rungs = { ...rungs, [ex.id]: { ...rungs[ex.id], [step.test]: 0 } };
     const next = nextRung(rungs, ex.id, step.test);
     rung = next.rung;
-    rungs = next.rungs;
-    if (flag(a, "show-prompt") === undefined) writeRungs(file, rungs);
+    commit = () => writeRungs(file, next.rungs);
   }
 
   const prompt = buildPrompt(
@@ -1105,37 +1173,124 @@ async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<numbe
       lesson: (lesson && step && lessonSection(lesson, step.test)) || undefined,
       code,
       results: states.length || run.errors ? statusText(ex, states, run) : undefined,
-      question,
+      question: opts.question,
     },
     (name) => readFileSync(join(PLUGIN_DIR, "skills", name, "SKILL.md"), "utf8"),
   );
-  if (flag(a, "show-prompt") !== undefined) {
-    console.log(`${bold("System")}\n${prompt.system}\n\n${bold("Message")}\n${prompt.user}`);
-    return 0;
-  }
-
   const { spec, why } = await chooseModel({
-    flag: flag(a, "model"),
+    flag: opts.model,
     env: process.env,
     saved: savedModel(),
     ollamaModels: () => ollamaModels(process.env),
+    task,
   });
-  console.error(
-    dim(
-      `Asking ${showSpec(spec)} (${why})${spec.provider === "ollama" ? "" : `: your code and the lesson go to ${spec.provider}`}…`,
-    ),
-  );
-  const answer = await complete(spec, prompt, { env: process.env });
-  const { text, removed } = redact(answer, declaredNames(code.map((c) => c.text).join("\n")));
-  console.log(`\n${text || dim("(The model gave no answer.)")}`);
-  if (removed) console.error(yellow(`\n${removed} code block(s) on the exercise's own code were taken out of the answer.`));
-  if (task === "hint" && step && rung) {
+  const budget = TASK_BUDGET[task];
+  const key = answerKey(spec, prompt, budget);
+  return {
+    ex,
+    step,
+    rung,
+    task,
+    prompt,
+    spec,
+    why,
+    budget,
+    estimate: estimate(spec, prompt, budget),
+    key,
+    saved: savedAnswer(answersDir(gitDir(rootDir)), key),
+    names: declaredNames(code.map((c) => c.text).join("\n")),
+    commit,
+  };
+}
+
+export type Sent = { text: string; removed: number; usage: Usage; dollars: number | null; fromSaved: boolean; today: number };
+
+/**
+ * Sends a prepared question, as cheaply as it can be answered: a saved answer
+ * for the same question on the same code is free; otherwise it checks the
+ * daily budget, asks, and keeps the answer and what it cost.
+ */
+export async function send(rootDir: string, p: Prepared, opts: { fresh?: boolean; deps?: Deps } = {}): Promise<Sent> {
+  if (p.saved && !opts.fresh) {
+    p.commit();
+    const day = record({ saved: true });
+    return { ...redact(p.saved.text, p.names), usage: NO_USAGE, dollars: 0, fromSaved: true, today: day.dollars };
+  }
+  const gate = allowed(p.spec, p.estimate.dollars, savedConfig().budget, spentToday());
+  if (!gate.ok) throw new Error(gate.why);
+  const answer = await complete(p.spec, p.prompt, opts.deps ?? { env: process.env }, p.budget);
+  const paid = cost(p.spec, answer.usage);
+  p.commit();
+  if (answer.text) {
+    saveAnswer(answersDir(gitDir(rootDir)), p.key, { text: answer.text, model: showSpec(p.spec), at: new Date().toISOString(), dollars: paid });
+  }
+  const day = record({ usage: answer.usage, dollars: paid });
+  return { ...redact(answer.text, p.names), usage: answer.usage, dollars: paid, fromSaved: false, today: day.dollars };
+}
+
+/** One line on what an answer cost: tokens in (how many from the cache), out, dollars, today's total. */
+export function costLine(p: Prepared, s: Sent): string {
+  if (s.fromSaved) return `Saved answer from ${p.saved?.at.slice(0, 10)}: free. \`--fresh\` asks again.`;
+  const u = s.usage;
+  const total = u.input + u.cacheRead + u.cacheWrite;
+  const cached = u.cacheRead ? ` (${u.cacheRead.toLocaleString()} from the cache)` : "";
+  const budget = savedConfig().budget;
+  return `${showSpec(p.spec)} · ${total.toLocaleString()} tokens in${cached} · ${u.output.toLocaleString()} out · ${dollars(s.dollars)} · today ${spent(s.today)}${budget !== undefined ? ` of ${spent(budget)}` : ""}`;
+}
+
+async function tutorCommand(rootDir: string, a: Args, task: Task): Promise<number> {
+  const exercises = load(rootDir);
+  const pos = [...a.positional];
+  const id = pos[0] && exercises.some((e) => e.id === pos[0]) ? pos.shift() : undefined;
+  const ex = pick(exercises, id);
+  const step = pos[0] && ex.steps.some((s) => String(s.n) === pos[0] || s.test === pos[0]) ? pos.shift() : undefined;
+  const p = await prepare(rootDir, {
+    task,
+    id: ex.id,
+    step,
+    question: pos.join(" "),
+    model: flag(a, "model"),
+    reset: flag(a, "reset") !== undefined,
+  });
+  if (flag(a, "show-prompt") !== undefined) {
+    console.log(`${bold("System")} ${dim("(cached)")}\n${p.prompt.system}\n\n${bold("Context")} ${dim("(cached)")}\n${p.prompt.context}\n\n${bold("Message")}\n${p.prompt.user}`);
+    return 0;
+  }
+  const est = `${showSpec(p.spec)} (${p.why}) · about ${p.estimate.input.toLocaleString()} tokens in, up to ${p.budget.maxTokens.toLocaleString()} out · ${dollars(p.estimate.dollars)} at most`;
+  if (flag(a, "estimate") !== undefined) {
+    console.log(p.saved ? `A saved answer covers this: free. ${dim(`(Else: ${est}.)`)}` : est);
+    return 0;
+  }
+  if (!p.saved || flag(a, "fresh") !== undefined) {
+    console.error(dim(`Asking ${est}${p.spec.provider === "ollama" ? "" : `. Your code and the lesson go to ${p.spec.provider}`}…`));
+  }
+  const s = await send(rootDir, p, { fresh: flag(a, "fresh") !== undefined });
+  console.log(`\n${s.text || dim("(The model gave no answer.)")}`);
+  if (s.removed) console.error(yellow(`\n${s.removed} code block(s) on the exercise's own code were taken out of the answer.`));
+  console.error(dim(`\n${costLine(p, s)}`));
+  if (task === "hint" && p.step && p.rung) {
     console.error(
-      dim(
-        `\nHint ${rung} of 3 for ${step.n} · ${step.test}.${rung < 3 ? " `dojo hint` again for the next." : " `--reset` starts this step's hints over."}`,
-      ),
+      dim(`Hint ${p.rung} of 3 for ${p.step.n} · ${p.step.test}.${p.rung < 3 ? " `dojo hint` again for the next." : " `--reset` starts this step's hints over."}`),
     );
   }
+  return 0;
+}
+
+function usageCommand(a: Args): number {
+  const log = readLog();
+  const days = Object.entries(log.days).sort(([x], [y]) => y.localeCompare(x));
+  const budget = savedConfig().budget;
+  const month = today().slice(0, 7);
+  const monthly = days.filter(([d]) => d.startsWith(month)).reduce((n, [, d]) => n + d.dollars, 0);
+  console.log(`${bold("Today")} ${spent(log.days[today()]?.dollars ?? 0)}${budget !== undefined ? ` of ${spent(budget)} a day` : dim(" (no daily budget: `dojo model --budget 0.50` sets one)")}`);
+  console.log(`${bold("This month")} ${spent(monthly)}\n`);
+  for (const [day, d] of days.slice(0, Number(flag(a, "days") ?? 7))) {
+    console.log(
+      `  ${day}  ${spent(d.dollars).padStart(9)}  ${String(d.calls).padStart(3)} call(s)  ${d.saved ? green(`${d.saved} saved answer(s), free`) : ""}  ${dim(`${d.input.toLocaleString()} in, ${d.cacheRead.toLocaleString()} cached, ${d.output.toLocaleString()} out`)}`,
+    );
+  }
+  if (!days.length) console.log(dim("  Nothing asked yet."));
+  console.log(dim("\nPrices are estimates from list prices; your provider's bill is the record. Local models (Ollama) are free."));
   return 0;
 }
 
@@ -1184,6 +1339,8 @@ async function main(argv: string[]): Promise<number> {
       return tutorCommand(rootDir, a, command);
     case "model":
       return modelCommand(a);
+    case "usage":
+      return usageCommand(a);
     case "sync":
       return syncCommand(rootDir, a);
     case "setup":
@@ -1224,7 +1381,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(readFileSync(import.meta.path, "utf8").split("*/")[0].replace(/^[\s\S]*?\/\*\*\n/, "").replace(/^ \* ?/gm, ""));
       return 0;
     default:
-      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, setup, version, init, sync. \`dojo help\` says more.`);
+      console.error(`Unknown command "${command}". Commands: list, tasks, status, next, play, new, unlock, lock, done, hint, debug, review, ask, model, usage, setup, version, init, sync. \`dojo help\` says more.`);
       return 1;
   }
 }
