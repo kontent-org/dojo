@@ -1,0 +1,411 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T00:00:00Z",
+  "title": "Design System: dojo",
+  "extensions": {
+    "colorMeta": {
+      "signal-red": {
+        "role": "primary",
+        "displayName": "Signal Red",
+        "tonalRamp": [
+          "oklch(15% 0.093 27)",
+          "oklch(25% 0.132 27)",
+          "oklch(35% 0.168 27)",
+          "oklch(45% 0.200 27)",
+          "oklch(55% 0.230 27)",
+          "oklch(70% 0.184 27)",
+          "oklch(85% 0.132 27)",
+          "oklch(95% 0.093 27)"
+        ]
+      },
+      "signal-red-pressed": {
+        "role": "primary",
+        "displayName": "Pressed Red",
+        "tonalRamp": [
+          "oklch(15% 0.093 27)",
+          "oklch(25% 0.132 27)",
+          "oklch(35% 0.168 27)",
+          "oklch(45% 0.200 27)",
+          "oklch(55% 0.230 27)",
+          "oklch(70% 0.184 27)",
+          "oklch(85% 0.132 27)",
+          "oklch(95% 0.093 27)"
+        ]
+      },
+      "red-text": {
+        "role": "primary",
+        "displayName": "Red Text",
+        "tonalRamp": [
+          "oklch(15% 0.093 27)",
+          "oklch(25% 0.132 27)",
+          "oklch(35% 0.168 27)",
+          "oklch(45% 0.200 27)",
+          "oklch(55% 0.230 27)",
+          "oklch(70% 0.184 27)",
+          "oklch(85% 0.132 27)",
+          "oklch(95% 0.093 27)"
+        ]
+      },
+      "red-text-on-ink": {
+        "role": "primary",
+        "displayName": "Red Text on Ink",
+        "tonalRamp": [
+          "oklch(15% 0.093 27)",
+          "oklch(25% 0.132 27)",
+          "oklch(35% 0.168 27)",
+          "oklch(45% 0.200 27)",
+          "oklch(55% 0.230 27)",
+          "oklch(70% 0.184 27)",
+          "oklch(85% 0.132 27)",
+          "oklch(95% 0.093 27)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Unprinted Paper",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Poster Ink",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline Gray",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "quiet": {
+        "role": "neutral",
+        "displayName": "Quiet Gray",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "wash": {
+        "role": "neutral",
+        "displayName": "Wash",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "code-paper": {
+        "role": "neutral",
+        "displayName": "Code Paper",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Night Paper",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Poster Ink (dark theme)",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Gray (dark theme)",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "quiet-dark": {
+        "role": "neutral",
+        "displayName": "Quiet Gray (dark theme)",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "wash-dark": {
+        "role": "neutral",
+        "displayName": "Wash (dark theme)",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      },
+      "code-paper-dark": {
+        "role": "neutral",
+        "displayName": "Code Paper (dark theme)",
+        "tonalRamp": [
+          "oklch(15% 0.002 100)",
+          "oklch(25% 0.002 100)",
+          "oklch(35% 0.003 100)",
+          "oklch(45% 0.003 100)",
+          "oklch(55% 0.004 100)",
+          "oklch(70% 0.003 100)",
+          "oklch(85% 0.002 100)",
+          "oklch(95% 0.002 100)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The home page's 'dojo' only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Every page title, flush left in the title module."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h2 sections, each opening on a 1px ink rule."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "h3 within a section."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The reading column, 36em max."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Narrow caps: nav, page numbers, table heads, group labels."
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "Button labels."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Inline code and code blocks, paper and ink only."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "state-change",
+        "value": "150ms ease-out",
+        "purpose": "Background, colour and underline changes on actions and links."
+      },
+      {
+        "name": "figure-accent",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The figure arc turning red on a hovered or focused index tile."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "stack",
+        "value": "50rem"
+      },
+      {
+        "name": "header-sections",
+        "value": "72rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "action-primary",
+      "description": "The one action to take next: red fill, white caps label, a white bar after it.",
+      "html": "<a class=\"ds-action ds-action-primary\" href=\"#\">Install</a>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-action{display:inline-flex;align-items:center;gap:1rem;min-height:3rem;padding:0 1.5rem;border:2px solid var(--dojo-ink);border-radius:0;background:transparent;font-family:var(--dojo-display);font-stretch:80%;font-weight:700;font-size:.9375rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dojo-ink);text-decoration:none;transition:background-color 150ms ease-out,color 150ms ease-out;} .ds-action:focus-visible{outline:2px solid var(--dojo-red);outline-offset:2px;} .ds-action-primary{background:var(--dojo-red);border-color:var(--dojo-red);color:#fff;} .ds-action-primary::after{content:'';width:4px;height:1.5rem;background:#fff;} .ds-action-primary:hover{background:#b0040e;border-color:#b0040e;color:#fff;}"
+    },
+    {
+      "name": "Secondary Action",
+      "kind": "button",
+      "refersTo": "action-secondary",
+      "description": "Every other action: 2px ink outline, inverts to ink on hover.",
+      "html": "<a class=\"ds-action\" href=\"#\">The TUI</a>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-action{display:inline-flex;align-items:center;gap:1rem;min-height:3rem;padding:0 1.5rem;border:2px solid var(--dojo-ink);border-radius:0;background:transparent;font-family:var(--dojo-display);font-stretch:80%;font-weight:700;font-size:.9375rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dojo-ink);text-decoration:none;transition:background-color 150ms ease-out,color 150ms ease-out;} .ds-action:focus-visible{outline:2px solid var(--dojo-red);outline-offset:2px;} .ds-action:hover{background:var(--dojo-ink);color:var(--dojo-paper);}"
+    },
+    {
+      "name": "Sidebar Series",
+      "kind": "nav",
+      "refersTo": "sidebar-item-current",
+      "description": "Numbered page list; the current page is a filled red block.",
+      "html": "<nav class=\"ds-side\"><p class=\"ds-side-group\">Start</p><a href=\"#\"><span>01</span>Install</a><a href=\"#\" aria-current=\"page\"><span>02</span>Set up your agents</a><a href=\"#\"><span>03</span>The TUI</a></nav>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-side{display:flex;flex-direction:column;width:15rem;background:var(--dojo-paper);padding:1rem;} .ds-side-group{margin:0 0 .5rem;border-top:1px solid var(--dojo-rule);padding-top:.75rem;font-stretch:75%;font-weight:700;font-size:.8125rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dojo-quiet);} .ds-side a{display:flex;gap:.75rem;align-items:baseline;padding:.35rem .5rem;margin-inline:-.5rem;color:var(--dojo-ink);font-size:.9375rem;font-weight:500;text-decoration:none;border-radius:0;} .ds-side a span{font-stretch:75%;font-weight:700;font-size:.8125rem;font-variant-numeric:tabular-nums;color:var(--dojo-quiet);} .ds-side a:hover{background:var(--dojo-wash);} .ds-side a[aria-current=page]{background:var(--dojo-red);color:#fff;font-weight:700;} .ds-side a[aria-current=page] span{color:#fff;} .ds-side a:focus-visible{outline:2px solid var(--dojo-red);outline-offset:2px;}"
+    },
+    {
+      "name": "Header Sections",
+      "kind": "nav",
+      "refersTo": null,
+      "description": "Wordmark and narrow-caps section links; the current section has a red underline.",
+      "html": "<header class=\"ds-head\"><a class=\"ds-mark\" href=\"#\">dojo</a><a href=\"#\" aria-current=\"true\">Start</a><a href=\"#\">Use</a><a href=\"#\">Write exercises</a></header>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-head{display:flex;align-items:center;gap:1.25rem;padding:1rem 1.5rem;background:var(--dojo-paper);border-bottom:2px solid var(--dojo-ink);} .ds-head a{font-stretch:75%;font-weight:700;font-size:.8125rem;letter-spacing:.06em;text-transform:uppercase;color:var(--dojo-ink);text-decoration:none;padding-block:.25rem;border-bottom:2px solid transparent;} .ds-head a:hover{border-bottom-color:var(--dojo-ink);} .ds-head a[aria-current=true]{border-bottom-color:var(--dojo-red);} .ds-head .ds-mark{font-weight:900;font-stretch:90%;font-size:1.75rem;letter-spacing:-.04em;line-height:1;text-transform:none;border:0;margin-right:1rem;}"
+    },
+    {
+      "name": "Page Title Module",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Heavy flush-left title, the page's figure flush right, a 2px ink rule beneath.",
+      "html": "<div class=\"ds-title\"><h1>The loop</h1><svg viewBox=\"0 0 120 120\" width=\"96\" height=\"96\" aria-hidden=\"true\"><path class=\"ds-arc\" d=\"M120 0 L20 0 A100 100 0 0 0 120 100 Z\"/><rect x=\"0\" y=\"110\" width=\"60\" height=\"10\"/><rect x=\"0\" y=\"90\" width=\"60\" height=\"10\"/><rect x=\"0\" y=\"70\" width=\"60\" height=\"10\"/></svg></div>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-title{display:flex;align-items:flex-end;justify-content:space-between;gap:2rem;padding-block:1.5rem 1.75rem;border-bottom:2px solid var(--dojo-ink);background:var(--dojo-paper);} .ds-title h1{margin:0;font-weight:850;font-stretch:92%;font-size:3.5rem;line-height:.92;letter-spacing:-.035em;} .ds-title svg{fill:var(--dojo-ink);flex:none;} .ds-title .ds-arc{fill:var(--dojo-red);}"
+    },
+    {
+      "name": "Index Tile",
+      "kind": "card",
+      "refersTo": null,
+      "description": "A page in the numbered index; hover underlines the name and turns its arc red.",
+      "html": "<a class=\"ds-tile\" href=\"#\"><span class=\"ds-n\">05</span><span class=\"ds-name\">The loop</span><svg viewBox=\"0 0 120 120\" width=\"64\" height=\"64\" aria-hidden=\"true\"><path class=\"ds-arc\" d=\"M120 0 L20 0 A100 100 0 0 0 120 100 Z\"/><rect x=\"0\" y=\"110\" width=\"60\" height=\"10\"/><rect x=\"0\" y=\"90\" width=\"60\" height=\"10\"/></svg></a>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-tile{display:grid;grid-template-columns:2.25rem 1fr auto;align-items:end;gap:.75rem;min-height:6.5rem;width:16rem;padding:.75rem 1rem .75rem 0;color:var(--dojo-ink);text-decoration:none;background:var(--dojo-paper);} .ds-n{align-self:start;font-stretch:75%;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dojo-quiet);} .ds-name{font-weight:700;font-size:1.125rem;line-height:1.15;letter-spacing:-.01em;} .ds-tile svg{fill:var(--dojo-ink);} .ds-arc{transition:fill 180ms cubic-bezier(.16,1,.3,1);} .ds-tile:hover .ds-name,.ds-tile:focus-visible .ds-name{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.2em;} .ds-tile:hover .ds-arc,.ds-tile:focus-visible .ds-arc{fill:var(--dojo-red);} .ds-tile:focus-visible{outline:2px solid var(--dojo-red);outline-offset:2px;}"
+    },
+    {
+      "name": "Ruled Table",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Rules, not boxes: narrow-caps head over a 2px ink rule, hairline rows.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody><tr><td><code>dojo status</code></td><td>Runs the tests and says what is next.</td></tr><tr><td><code>dojo hint</code></td><td>The next hint, one rung at a time.</td></tr></tbody></table>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-table{border-collapse:collapse;font-size:.9375rem;font-variant-numeric:tabular-nums;background:var(--dojo-paper);} .ds-table th{font-stretch:75%;font-weight:700;font-size:.8125rem;text-transform:uppercase;letter-spacing:.06em;text-align:start;border-bottom:2px solid var(--dojo-ink);padding:.5rem 1rem .5rem 0;} .ds-table td{border-bottom:1px solid var(--dojo-rule);padding:.6rem 1rem .6rem 0;vertical-align:top;} .ds-table code{font-family:'JetBrains Mono Variable',ui-monospace,monospace;font-size:.875em;background:var(--dojo-wash);padding:.1em .3em;border-radius:0;}"
+    },
+    {
+      "name": "Body Link",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Ink text with a hairline underline that turns red and 2px on hover.",
+      "html": "<p class=\"ds-p\">See <a href=\"#\">Your agents</a> for the rules.</p>",
+      "css": ":host{--dojo-red:#e30613;--dojo-red-text:#c0040e;--dojo-paper:#f2f2f0;--dojo-ink:#0a0a0a;--dojo-rule:#c9c9c6;--dojo-quiet:#5c5c5a;--dojo-wash:#e6e6e3;--dojo-display:'Archivo Variable','Helvetica Neue',Arial,sans-serif;font-family:var(--dojo-display);color:var(--dojo-ink);} .ds-p{font-size:1.0625rem;line-height:1.65;color:#262625;} .ds-p a{color:var(--dojo-ink);text-decoration-color:var(--dojo-rule);text-decoration-thickness:1px;text-underline-offset:.22em;transition:text-decoration-color 150ms ease-out;} .ds-p a:hover{text-decoration-color:var(--dojo-red);text-decoration-thickness:2px;} .ds-p a:focus-visible{outline:2px solid var(--dojo-red);outline-offset:2px;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Swiss Grid Wall",
+    "overview": "dojo's docs are one series of Swiss International Style posters pasted on one wall. Every page is a poster in the series: the same grid, the same top rule, the same heavy flush-left title, told apart only by its own geometric figure and its number. The register is calm and objective; the reader is here to read an answer, so the reading column is quiet and the poster energy lives in the title module, the cover and the numbered index.\n\nPaper and ink carry everything. Unprinted paper (#F2F2F0) is the default ground, whatever the system setting; ink is an opt-in theme in the theme menu and it sticks. Signal red is the one hue on the wall and it means \"here\": the page you are on, the heading you are reading, the action to take, the reader's own selection. Code is set in paper and ink too, so nothing on the page turns blue.\n\nDepth is refused outright: square corners, hairline and 2px ink rules between modules, no shadows anywhere (Starlight's and Expressive Code's are switched off).",
+    "keyCharacteristics": [
+      "Paper ground, ink type, one signal red that marks the current selection.",
+      "Archivo across three widths: heavy tight display, narrow caps labels, regular body.",
+      "Modules divided by rules, never boxed in cards.",
+      "Numbered series: two-digit page numbers in the sidebar, the index and the figures' seeds.",
+      "One seeded figure per page: a quarter arc plus a run of bars on a 6 x 6 module field."
+    ],
+    "rules": [
+      {
+        "name": "The Here Rule",
+        "body": "Red marks where the reader is or what they do next: current page, current section, active heading, primary action, focus, selection. It never decorates, never colours a category, and never appears twice in one module except the current page's figure arc.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Hue Rule",
+        "body": "Code is paper and ink: keywords bold, strings italic, comments and punctuation quiet gray. No syntax hues, so red stays the only signal on the page.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Widths Rule",
+        "body": "Wide and heavy is for titles, narrow caps for labels and numbers, regular width for reading. Don't mix them inside one role.",
+        "section": "typography"
+      },
+      {
+        "name": "The Numbered Series Rule",
+        "body": "Pages are counted, in two digits, tabular, in narrow caps quiet gray: in the sidebar (a CSS counter) and in the index. The number is the reader's place in the series.",
+        "section": "typography"
+      },
+      {
+        "name": "The Rules Not Boxes Rule",
+        "body": "Modules are separated by horizontal rules, never enclosed in cards. The only boxes are code blocks, the search field and the secondary action, each a 1\u20132px square outline.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do open every page on paper (#F2F2F0) and leave ink as a reader's choice in the theme menu.",
+      "Do keep signal red for the current selection: current page, current section, active heading, primary action, focus and selection.",
+      "Do set red as text in red-text (#C0040E) on paper and red-text-on-ink (#FF4A52) on ink, never the fill red.",
+      "Do separate modules with rules: 2px ink for structure, 1px ink to open a section, 1px hairline between rows.",
+      "Do give every new page its own seeded figure from its number, with the arc red only where it is the current page.",
+      "Do keep reading lines at 36em or less and body at 17px / 1.65.",
+      "Do set labels, numbers and table heads in Archivo at 75% width, uppercase, 0.06\u20130.08em."
+    ],
+    "donts": [
+      "Don't round a corner or add a shadow; the quarter arc is the only curve.",
+      "Don't use any hue but signal red, in the UI or in code highlighting.",
+      "Don't tell pages apart by layout; the grid is the same on every page, only the figure and number change.",
+      "Don't enclose content in cards; use rules.",
+      "Don't fill or zebra table rows.",
+      "Don't mark the current item with a side bar; it is a filled red block."
+    ]
+  }
+}

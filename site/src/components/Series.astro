@@ -1,0 +1,119 @@
+---
+import pages from "../content/pages.json";
+import Figure from "./Figure.astro";
+
+const groups = [...new Set(pages.pages.map((p) => p.group))];
+const two = (n: number) => String(n).padStart(2, "0");
+---
+
+<section class="series" aria-labelledby="series-title">
+  <h2 id="series-title">Every page</h2>
+  {
+    groups.map((group) => (
+      <div class="series-group">
+        <h3>{group}</h3>
+        <ol class="series-grid">
+          {pages.pages
+            .filter((p) => p.group === group)
+            .map((p) => (
+              <li>
+                <a href={`/${p.slug}/`} class="series-tile">
+                  <span class="series-n">{two(p.n)}</span>
+                  <span class="series-name">{p.title}</span>
+                  <Figure n={p.n} size={64} class="series-figure" />
+                </a>
+              </li>
+            ))}
+        </ol>
+      </div>
+    ))
+  }
+</section>
+
+<style>
+  .series {
+    margin-top: 4rem;
+  }
+  .series > h2 {
+    font-family: var(--dojo-display);
+    font-weight: 850;
+    font-size: 2.5rem;
+    letter-spacing: -0.03em;
+    border-bottom: 2px solid var(--dojo-ink);
+    padding-bottom: 0.75rem;
+  }
+  .series-group {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    gap: var(--dojo-gutter);
+    border-bottom: 1px solid var(--dojo-rule);
+    padding-block: 1.25rem;
+    margin: 0 !important;
+  }
+  .series-group h3 {
+    font-family: var(--dojo-display);
+    font-stretch: 75%;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 0.875rem;
+    margin: 0.4rem 0 0;
+    color: var(--dojo-ink);
+  }
+  .series-grid {
+    list-style: none;
+    padding: 0;
+    margin: 0 !important;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 0;
+  }
+  .series-grid li {
+    margin: 0 !important;
+  }
+  .series-tile {
+    display: grid;
+    grid-template-columns: 2.25rem 1fr auto;
+    align-items: end;
+    gap: 0.75rem;
+    min-height: 6.5rem;
+    padding: 0.75rem 1rem 0.75rem 0;
+    color: var(--dojo-ink);
+    text-decoration: none;
+  }
+  .series-n {
+    font-family: var(--dojo-display);
+    font-stretch: 75%;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    align-self: start;
+    color: var(--dojo-quiet);
+  }
+  .series-name {
+    min-width: 0;
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+    font-family: var(--dojo-display);
+    font-weight: 700;
+    font-size: 1.125rem;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+  .series-tile:hover .series-name,
+  .series-tile:focus-visible .series-name {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+  .series-tile:hover :global(.accent),
+  .series-tile:focus-visible :global(.accent) {
+    fill: var(--dojo-red);
+  }
+  @media (max-width: 50rem) {
+    .series-group {
+      grid-template-columns: 1fr;
+      gap: 0.5rem;
+    }
+  }
+</style>

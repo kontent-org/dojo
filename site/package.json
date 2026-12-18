@@ -1,0 +1,18 @@
+{
+  "name": "dojo-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pages": "bun scripts/pages.ts",
+    "dev": "bun scripts/pages.ts && astro dev",
+    "build": "bun scripts/pages.ts && astro build",
+    "preview": "astro preview",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "astro": "^7.5.2"
+  }
+}

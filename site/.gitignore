@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.astro/
+# Generated from ../README.md by scripts/pages.ts
+src/content/docs/
+src/content/pages.json

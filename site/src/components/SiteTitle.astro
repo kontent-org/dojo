@@ -1,0 +1,62 @@
+---
+// The wordmark, then the series' sections in narrow caps: each opens its first
+// page, and the section you are in is marked. Under 50rem the menu has them.
+import data from "../content/pages.json";
+
+const { siteTitleHref, entry } = Astro.locals.starlightRoute;
+const pages: { slug: string; group: string; n: number }[] = data.pages;
+const sections: { group: string; href: string }[] = [];
+for (const p of [...pages].sort((a, b) => a.n - b.n)) {
+  if (!sections.some((s) => s.group === p.group)) sections.push({ group: p.group, href: `/${p.slug}/` });
+}
+const here = (entry?.data as { group?: string } | undefined)?.group;
+---
+
+<a href={siteTitleHref} class="dojo-wordmark" translate="no">dojo</a>
+<nav class="dojo-sections" aria-label="Sections">
+  {sections.map((s) => (
+    <a href={s.href} aria-current={s.group === here ? "true" : undefined}>{s.group}</a>
+  ))}
+</nav>
+
+<style>
+  .dojo-wordmark {
+    font-family: var(--dojo-display);
+    font-weight: 900;
+    font-stretch: 90%;
+    font-size: 1.75rem;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--dojo-ink);
+    text-decoration: none;
+  }
+  .dojo-sections {
+    display: none;
+  }
+  @media (min-width: 72rem) {
+    .dojo-sections {
+      display: flex;
+      gap: 1.25rem;
+      margin-inline-start: 2rem;
+    }
+  }
+  .dojo-sections a {
+    font-family: var(--dojo-display);
+    font-stretch: 75%;
+    font-weight: 700;
+    font-size: 0.8125rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dojo-ink);
+    text-decoration: none;
+    padding-block: 0.25rem;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+  }
+  .dojo-sections a:hover {
+    border-bottom-color: var(--dojo-ink);
+  }
+  .dojo-sections a[aria-current="true"] {
+    border-bottom-color: var(--dojo-red);
+  }
+</style>

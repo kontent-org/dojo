@@ -1,0 +1,429 @@
+/*
+ * dojo's docs: one series of Swiss posters on one grid. Paper and ink, hairline
+ * rules between modules, and signal red only for the current selection: the
+ * page you are on, the heading you are reading, the action to take.
+ */
+
+:root {
+  --dojo-red: #e30613;
+  /* Red as text, not a fill: dark enough on paper (5.5:1), light enough on ink below. */
+  --dojo-red-text: #c0040e;
+  --dojo-display: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+  --dojo-gutter: 1.5rem;
+
+  --sl-font: "Archivo Variable";
+  --sl-font-mono: "JetBrains Mono Variable";
+  --sl-text-body: 1.0625rem;
+  --sl-line-height: 1.65;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17rem;
+  --sl-nav-height: 4.25rem;
+}
+
+/* Paper (light) is the default ground; ink (dark) follows the reader's setting. */
+:root,
+:root[data-theme="light"],
+[data-theme="light"] ::backdrop {
+  --dojo-paper: #f2f2f0;
+  --dojo-ink: #0a0a0a;
+  --dojo-rule: #c9c9c6;
+  --dojo-quiet: #5c5c5a;
+  --dojo-wash: #e6e6e3;
+
+  --sl-color-white: var(--dojo-ink);
+  --sl-color-gray-1: #1c1c1b;
+  --sl-color-gray-2: #262625;
+  --sl-color-gray-3: #444442;
+  --sl-color-gray-4: #6d6d6a;
+  --sl-color-gray-5: #c9c9c6;
+  --sl-color-gray-6: #e6e6e3;
+  --sl-color-gray-7: #ececea;
+  --sl-color-black: var(--dojo-paper);
+  --sl-color-accent-low: #fbd9da;
+  --sl-color-accent: var(--dojo-red);
+  --sl-color-accent-high: #b0040e;
+  --sl-color-text: var(--sl-color-gray-2);
+  --sl-color-text-accent: var(--dojo-ink);
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg: var(--dojo-paper);
+  --sl-color-bg-nav: var(--dojo-paper);
+  --sl-color-bg-sidebar: var(--dojo-paper);
+  --sl-color-bg-inline-code: var(--dojo-wash);
+  --sl-color-bg-accent: var(--dojo-red);
+  --sl-color-hairline-light: var(--dojo-rule);
+  --sl-color-hairline: var(--dojo-rule);
+  --sl-color-hairline-shade: var(--dojo-ink);
+  --sl-color-backdrop-overlay: rgb(10 10 10 / 0.5);
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] ::backdrop {
+  --dojo-paper: #0c0c0c;
+  --dojo-ink: #f2f2f0;
+  --dojo-rule: #3a3a38;
+  --dojo-quiet: #a3a3a0;
+  --dojo-wash: #1d1d1c;
+  --dojo-red-text: #ff4a52;
+
+  --sl-color-white: var(--dojo-ink);
+  --sl-color-gray-1: #e8e8e6;
+  --sl-color-gray-2: #d6d6d3;
+  --sl-color-gray-3: #b3b3b0;
+  --sl-color-gray-4: #8a8a87;
+  --sl-color-gray-5: #3a3a38;
+  --sl-color-gray-6: #1d1d1c;
+  --sl-color-black: var(--dojo-paper);
+  --sl-color-accent-low: #3b0406;
+  --sl-color-accent: var(--dojo-red);
+  --sl-color-accent-high: #ff6b72;
+  --sl-color-text: var(--sl-color-gray-2);
+  --sl-color-text-accent: var(--dojo-ink);
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg: var(--dojo-paper);
+  --sl-color-bg-nav: var(--dojo-paper);
+  --sl-color-bg-sidebar: var(--dojo-paper);
+  --sl-color-bg-inline-code: var(--dojo-wash);
+  --sl-color-bg-accent: var(--dojo-red);
+  --sl-color-hairline-light: var(--dojo-rule);
+  --sl-color-hairline: var(--dojo-rule);
+  --sl-color-hairline-shade: #000;
+}
+
+/* ---------------------------------------------------------------- the browser's own parts */
+
+::selection {
+  background: var(--dojo-red);
+  color: #fff;
+}
+html {
+  scrollbar-color: var(--dojo-rule) var(--dojo-paper);
+  accent-color: var(--dojo-red);
+  caret-color: var(--dojo-red);
+}
+:focus-visible {
+  outline: 2px solid var(--dojo-red);
+  outline-offset: 2px;
+}
+body {
+  font-feature-settings: "ss01" 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------------------------------------------------------------- header: the top rule */
+
+header.header {
+  border-bottom: 2px solid var(--dojo-ink) !important;
+}
+.header > .header {
+  border: 0 !important;
+}
+/* The title and the text are one poster: no rule between Starlight's two panels. */
+.content-panel + .content-panel {
+  border-top: 0 !important;
+}
+site-search button[data-open-modal] {
+  border-radius: 0;
+  border: 1px solid var(--dojo-rule);
+  background: transparent;
+  font-family: var(--dojo-display);
+  font-stretch: 80%;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.8125rem;
+  color: var(--dojo-quiet);
+}
+site-search button[data-open-modal]:hover {
+  border-color: var(--dojo-ink);
+  color: var(--dojo-ink);
+}
+starlight-theme-select select,
+starlight-theme-select label {
+  font-family: var(--dojo-display);
+}
+
+/* ---------------------------------------------------------------- sidebar: the numbered series */
+
+.sidebar-pane {
+  border-inline-end: 1px solid var(--dojo-rule) !important;
+}
+.sidebar-content {
+  counter-reset: dojo-page;
+}
+.sidebar-content .group-label .large {
+  font-family: var(--dojo-display);
+  font-stretch: 75%;
+  font-weight: 700;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dojo-quiet);
+}
+.sidebar-content details summary {
+  border-top: 1px solid var(--dojo-rule);
+  padding-top: 0.75rem;
+}
+.sidebar-content ul ul {
+  border-inline-start: 0 !important;
+  margin-inline-start: 0 !important;
+  padding-inline-start: 0 !important;
+}
+.sidebar-content ul ul a {
+  counter-increment: dojo-page;
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  border-radius: 0;
+  padding: 0.35rem 0.5rem;
+  margin-inline: -0.5rem;
+  color: var(--dojo-ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  border: 0;
+}
+.sidebar-content ul ul a::before {
+  content: counter(dojo-page, decimal-leading-zero);
+  font-family: var(--dojo-display);
+  font-stretch: 75%;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: var(--dojo-quiet);
+  flex: none;
+}
+.sidebar-content ul ul a:hover {
+  background: var(--dojo-wash);
+}
+.sidebar-content ul ul a[aria-current="page"],
+.sidebar-content ul ul a[aria-current="page"]:hover {
+  background: var(--dojo-red);
+  color: #fff;
+  font-weight: 700;
+}
+.sidebar-content ul ul a[aria-current="page"]::before {
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- the reading column */
+
+.sl-markdown-content {
+  font-size: var(--sl-text-body);
+}
+.sl-markdown-content :is(h2, h3, h4) {
+  font-family: var(--dojo-display);
+  color: var(--dojo-ink);
+  text-wrap: balance;
+}
+.sl-markdown-content h2 {
+  font-size: 1.875rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+/* A section opens on a full-width rule, like a new module on the grid. */
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+  margin-top: 3rem !important;
+  padding-top: 1rem;
+  border-top: 1px solid var(--dojo-ink);
+}
+.sl-markdown-content h3 {
+  font-size: 1.3125rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  margin-top: 2rem !important;
+}
+.sl-markdown-content :is(h2, h3, .sl-heading-wrapper) + * {
+  margin-top: 0.75rem !important;
+}
+.sl-markdown-content a:not(.dojo-action, .series-tile, .sl-anchor-link) {
+  color: var(--dojo-ink);
+  text-decoration-color: var(--dojo-rule);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 150ms ease-out;
+}
+.sl-markdown-content a:not(.dojo-action, .series-tile, .sl-anchor-link):hover {
+  text-decoration-color: var(--dojo-red);
+  text-decoration-thickness: 2px;
+}
+.sl-markdown-content strong {
+  color: var(--dojo-ink);
+  font-weight: 700;
+}
+.sl-markdown-content :not(pre) > code {
+  border-radius: 0;
+  padding: 0.1em 0.3em;
+  font-size: 0.875em;
+  color: var(--dojo-ink);
+}
+.sl-markdown-content ul li::marker {
+  color: var(--dojo-quiet);
+}
+.sl-markdown-content ol li::marker {
+  font-family: var(--dojo-display);
+  font-weight: 700;
+  color: var(--dojo-ink);
+}
+
+/* Tables: rules, not boxes; condensed caps heads; tabular numbers. */
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.sl-markdown-content th {
+  font-family: var(--dojo-display);
+  font-stretch: 75%;
+  font-weight: 700;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-align: start;
+  color: var(--dojo-ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--dojo-ink);
+  padding: 0.5rem 1rem 0.5rem 0;
+}
+.sl-markdown-content td {
+  border: 0;
+  border-bottom: 1px solid var(--dojo-rule);
+  padding: 0.6rem 1rem 0.6rem 0;
+  vertical-align: top;
+  background: transparent !important;
+}
+.sl-markdown-content tr {
+  background: transparent !important;
+}
+
+/* Code: square, ruled, the theme's own colours. */
+.expressive-code .frame {
+  box-shadow: none !important;
+}
+
+/* ---------------------------------------------------------------- on this page, pagination */
+
+starlight-toc h2,
+mobile-starlight-toc .toggle {
+  font-family: var(--dojo-display);
+  font-stretch: 75%;
+  font-weight: 700;
+  font-size: 0.8125rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dojo-ink) !important;
+}
+starlight-toc a {
+  color: var(--dojo-quiet);
+}
+starlight-toc a:hover {
+  color: var(--dojo-ink);
+}
+starlight-toc a[aria-current="true"],
+starlight-toc a[aria-current="true"]:hover {
+  color: var(--dojo-red-text);
+  font-weight: 700;
+}
+
+.pagination-links {
+  border-top: 2px solid var(--dojo-ink);
+  padding-top: 1rem;
+  gap: var(--dojo-gutter) !important;
+}
+.pagination-links > a {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0.5rem 0 !important;
+  font-family: var(--dojo-display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.8125rem;
+  color: var(--dojo-quiet) !important;
+}
+.pagination-links > a .link-title {
+  font-stretch: 100%;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--dojo-ink);
+}
+.pagination-links > a:hover .link-title {
+  text-decoration: underline;
+  text-decoration-color: var(--dojo-red);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+.pagination-links svg {
+  color: var(--dojo-ink);
+}
+
+/* ---------------------------------------------------------------- actions */
+
+.dojo-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  border: 2px solid var(--dojo-ink);
+  font-family: var(--dojo-display);
+  font-stretch: 80%;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dojo-ink);
+  text-decoration: none;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+.dojo-action:hover {
+  background: var(--dojo-ink);
+  color: var(--dojo-paper);
+}
+.dojo-action.primary {
+  background: var(--dojo-red);
+  border-color: var(--dojo-red);
+  color: #fff;
+}
+.dojo-action.primary::after {
+  content: "";
+  width: 4px;
+  height: 1.5rem;
+  background: #fff;
+}
+.dojo-action.primary:hover {
+  background: #b0040e;
+  border-color: #b0040e;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- the home page */
+
+[data-has-hero] .content-panel,
+.content-panel:has(.cover) {
+  --sl-content-width: 76rem;
+}
+.content-panel:has(.cover) .sl-container {
+  max-width: 76rem;
+}
+/* Reading lines stay near 66 characters, on the home page as on every page. */
+.sl-markdown-content > :is(p, ul, ol, blockquote) {
+  max-width: 36em;
+  text-wrap: pretty;
+}
+
+/* A code block wider than the column (the TUI's picture) is set smaller to fit it, not cut off. */
+.dojo-wide {
+  container-type: inline-size;
+}
+.dojo-wide .expressive-code,
+.dojo-wide .expressive-code * {
+  --ec-codeFontSize: clamp(0.625rem, 1.55cqi, 0.875rem);
+}
