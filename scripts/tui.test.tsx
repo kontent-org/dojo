@@ -194,6 +194,32 @@ describe("the TUI", () => {
     app.unmount();
   });
 
+  test("a test run with code set aside says what was set aside", async () => {
+    const { app, frame } = setup({
+      runTests: async (_ex, only) => ({
+        ...RUN,
+        results: new Map([[only ?? "", "ok"]]),
+        setAside: [{ name: "reason", file: "src/shop.rs", line: 9 }],
+      }),
+    });
+    await tick();
+    app.stdin.write("k");
+    await tick();
+    app.stdin.write("t");
+    await tick();
+    expect(frame()).toContain("2 · an_empty_basket_is_free: passes · ran with reason set aside");
+    app.unmount();
+  });
+
+  test("when it can't compile even so, it says no test can run, this one included", async () => {
+    const { app, frame } = setup({ runTests: async () => ({ results: null, output: "error[E0308]", ok: false, errors: "error[E0308]" }) });
+    await tick();
+    app.stdin.write("t");
+    await tick();
+    expect(frame()).toContain("It doesn't compile, so no test can run, this one included");
+    app.unmount();
+  });
+
   test("a hint shows its model and cost first, and is sent only on enter", async () => {
     const { app, frame, calls } = setup();
     await tick();

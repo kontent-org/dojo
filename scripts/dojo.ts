@@ -39,6 +39,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sync } from "./agents";
+import { ASIDE, type SetAside, errorSpans, mirror, repoFile, setAsideIn, writeIfChanged } from "./aside";
 import { DEFAULT_DIR, init, submoduleUrl } from "./init";
 import { claudeSetup, dojoDirFor, dojoHome, markSetup, setupFiles } from "./setup";
 import {
@@ -628,7 +629,14 @@ function target(exercises: Exercise[], a: Args): { ex: Exercise; step?: string }
   return { ex: pick(exercises, undefined), step: x };
 }
 
-export type Run = { results: Map<string, Result> | null; output: string; ok: boolean; errors: string | null };
+export type Run = {
+  results: Map<string, Result> | null;
+  output: string;
+  ok: boolean;
+  errors: string | null;
+  /** Functions set aside, in a copy, so the one test asked for could run (`aside.ts`). */
+  setAside?: SetAside[];
+};
 
 /**
  * The command that runs an exercise's tests, every test included (ignored ones too), and where.
@@ -657,12 +665,73 @@ export function runTests(rootDir: string, ex: Exercise): Run {
   return runFrom(ex, r.exitCode, `${r.stdout.toString()}\n${r.stderr.toString()}`);
 }
 
-/** The same, without blocking: the TUI keeps drawing while the tests run. `only` as in `testCommand`. */
-export async function runTestsAsync(rootDir: string, ex: Exercise, only?: string): Promise<Run> {
-  const { cmd, cwd } = testCommand(rootDir, ex, only);
-  const p = Bun.spawn({ cmd, cwd, stdout: "pipe", stderr: "pipe", timeout: 15 * 60_000 });
+async function spawnRun(ex: Exercise, cmd: string[], cwd: string, env?: Record<string, string>): Promise<Run> {
+  const p = Bun.spawn({ cmd, cwd, stdout: "pipe", stderr: "pipe", timeout: 15 * 60_000, env: env ? { ...process.env, ...env } : undefined });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return runFrom(ex, code, `${out}\n${err}`);
+}
+
+/**
+ * The same, without blocking: the TUI keeps drawing while the tests run. `only` as in `testCommand`.
+ * When one test is asked for and the crate doesn't compile, it runs on a copy with what doesn't
+ * compile set aside (`aside.ts`), so unfinished code elsewhere doesn't stop it.
+ */
+export async function runTestsAsync(rootDir: string, ex: Exercise, only?: string): Promise<Run> {
+  const { cmd, cwd } = testCommand(rootDir, ex, only);
+  const r = await spawnRun(ex, cmd, cwd);
+  if (!only || ex.tests.runner !== "cargo" || !r.errors) return r;
+  return (await runAround(rootDir, ex, only, r)) ?? r;
+}
+
+/** One test, on a copy with what doesn't compile set aside; null when that can't make it compile. */
+export async function runAround(rootDir: string, ex: Exercise, only: string, first: Run): Promise<Run | null> {
+  const cwdRel = ex.tests.cwd ?? ".";
+  const own = [...new Set([...ex.reserved, ex.tests.file])];
+  const copy = join(gitDir(rootDir), "dojo", "aside", ex.id);
+  mirror(rootDir, cwdRel, copy, new Set(own));
+  const text = new Map(own.filter((f) => existsSync(join(rootDir, f))).map((f) => [f, readFileSync(join(rootDir, f), "utf8")]));
+  const aside: SetAside[] = [];
+  const { cmd } = testCommand(rootDir, ex, only);
+  const runDir = join(copy, cwdRel);
+  // Its own target folder, always: cargo names a workspace's crates by their path inside it, so a
+  // shared one would let the person's own build reuse what was built with code set aside.
+  const env = { CARGO_TARGET_DIR: join(copy, "target") };
+  let last = first;
+  for (let round = 0; round < 6; round++) {
+    const spans = errorSpans(last.output).map((s) => ({ ...s, file: repoFile(s, cwdRel, round ? runDir : join(rootDir, cwdRel)) }));
+    if (!spans.length || spans.some((s) => !text.has(s.file))) return null;
+    let progress = false;
+    for (const [file, src] of text) {
+      const lines = spans.filter((s) => s.file === file).map((s) => s.line);
+      if (!lines.length) continue;
+      const done = setAsideIn(src, lines, file === ex.tests.file ? [only] : []);
+      if (!done.names.length) continue;
+      text.set(file, done.src);
+      aside.push(...done.names.map((n) => ({ ...n, file })));
+      progress = true;
+    }
+    if (!progress) return null;
+    for (const [file, src] of text) writeIfChanged(join(copy, file), src);
+    last = await spawnRun(ex, cmd, runDir, env);
+    if (!last.errors) {
+      const list = aside.map((a) => `  ${a.name}  ${a.file}:${a.line}`).join("\n");
+      return {
+        ...last,
+        setAside: aside,
+        output: [
+          `dojo ran this test on a copy of your code, with what doesn't compile yet set aside (its body is \`${ASIDE}\`). Your files are untouched.`,
+          list,
+          "",
+          "Why it doesn't compile:",
+          first.errors ?? "",
+          "",
+          "The test, on the copy:",
+          last.output.trim(),
+        ].join("\n"),
+      };
+    }
+  }
+  return null;
 }
 
 function header(rootDir: string, ex: Exercise) {
